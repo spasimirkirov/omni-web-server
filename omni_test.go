@@ -267,10 +267,16 @@ func TestScanSites(t *testing.T) {
 }
 
 func TestWildcardDNS(t *testing.T) {
-	l, _ := net.ListenPacket("udp", "127.0.0.1:0")
-	port := l.LocalAddr().(*net.UDPAddr).Port
-	l.Close()
-	srv, err := startDNS(port, "local", log.New(io.Discard, "", 0))
+	var srv *dnsServer
+	var err error
+	port := 0
+	// A free UDP port can be reserved for TCP (Hyper-V, WSL): try a few.
+	for i := 0; i < 20 && srv == nil; i++ {
+		l, _ := net.ListenPacket("udp", "127.0.0.1:0")
+		port = l.LocalAddr().(*net.UDPAddr).Port
+		l.Close()
+		srv, err = startDNS(port, "local", log.New(io.Discard, "", 0))
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -27,7 +27,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/status-in%20development-orange" alt="Status: in development">
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows" alt="Windows 10 and 11">
-  <img src="https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.22+">
+  <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
 </p>
 
@@ -393,7 +393,7 @@ affiliated with them and only reads their files to import your projects.
 
 ## Building from source
 
-You need Go 1.22 or newer (the server uses only the standard library), Rust for
+You need Go 1.26 or newer (the server uses only the standard library), Rust for
 the window in `desktop/`, and NSIS 3 for the installer. Node.js is not needed.
 
 ```sh
@@ -424,13 +424,15 @@ that all three match), then push a matching tag:
 `git tag v1.2.0 && git push origin v1.2.0`. GitHub Actions
 (`.github/workflows/build.yml`) then builds the same files and attaches them to
 the release. **Actions → Build → Run workflow** builds them without a release.
+Before publishing, the workflow installs the previous release, upgrades it, opens
+the window and uninstalls it (`scripts/test-installer.ps1`).
 
 `rsrc_windows_amd64.syso` embeds the icon and version information in
 `ows.exe`. To regenerate it, run:
 
 ```sh
 go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon logo.png --manifest cli \
-  --product-name "Omni Web Server" --product-version 1.6.0 --file-version 1.6.0.0 \
+  --product-name "Omni Web Server" --product-version 1.6.1 --file-version 1.6.1.0 \
   --file-description "Omni Web Server - Apache, PHP, MySQL for Windows" \
   --copyright "Omni Web Server" --original-filename ows.exe
 ```
