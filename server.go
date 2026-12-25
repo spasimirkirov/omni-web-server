@@ -401,7 +401,20 @@ func (a *App) routes() http.Handler {
 			http.ServeContent(w, r, f, time.Time{}, bytes.NewReader(b))
 		})
 	}
-	mux.HandleFunc("GET /api/ping", handle(func(r *http.Request) (any, error) { return nil, nil }))
+	mux.HandleFunc("GET /api/ping", handle(func(r *http.Request) (any, error) {
+		return map[string]bool{"quitting": a.isQuitting()}, nil
+	}))
+	// Answered only when the server is quit: the desktop window keeps this
+	// request open and closes with the server. After a crash there is no
+	// answer, so the window stays and offers to start the server again.
+	mux.HandleFunc("GET /api/quit/wait", handle(func(r *http.Request) (any, error) {
+		select {
+		case <-a.quitting:
+		case <-r.Context().Done():
+			go a.windowClosed()
+		}
+		return nil, nil
+	}))
 	mux.HandleFunc("GET /api/state", handle(func(r *http.Request) (any, error) { return a.State(), nil }))
 
 	mux.HandleFunc("POST /api/services/{name}/{action}", handle(func(r *http.Request) (any, error) {
@@ -771,7 +784,7 @@ func (a *App) routes() http.Handler {
 		return a.checkUpdate(), nil
 	}))
 	mux.HandleFunc("POST /api/quit", handle(func(r *http.Request) (any, error) {
-		go func() { time.Sleep(200 * time.Millisecond); a.Shutdown() }()
+		go a.Shutdown()
 		return nil, nil
 	}))
 	return guard(a.conn.Port, a.conn.Token, mux)
@@ -1273,12 +1286,46 @@ func (a *App) Serve(openBrowser bool) error {
 	return nil
 }
 
-func (a *App) Shutdown() {
+// Shutdown stops everything and ends Serve.
+func (a *App) Shutdown() { a.shutdown("shutting down", a.StopAll) }
+
+// shutdownWithWindows is Shutdown for when Windows shuts down or the user signs
+// out. There are only seconds left and new programs may no longer start, so it
+// closes the databases, which could lose data; the rest ends with this process.
+func (a *App) shutdownWithWindows() {
+	a.shutdown("Windows is shutting down: stopping the databases", a.stopDatabases)
+}
+
+func (a *App) shutdown(why string, stop func() error) {
 	a.quitOnce.Do(func() {
-		a.log.Printf("shutting down")
-		_ = a.StopAll()
+		a.log.Print(why)
+		close(a.quitting)
+		time.Sleep(200 * time.Millisecond) // lets the answers to the window and to "ows quit" out
+		if err := stop(); err != nil {
+			a.log.Printf("stopping: %v", err)
+		}
 		a.stopDNS()
 		closeTray()
+		a.log.Printf("stopped")
 		close(a.quit)
 	})
+}
+
+func (a *App) isQuitting() bool {
+	select {
+	case <-a.quitting:
+		return true
+	default:
+		return false
+	}
+}
+
+// windowClosed tells the user, once ever, that the server goes on without the window.
+func (a *App) windowClosed() {
+	time.Sleep(time.Second) // the window also closes when the server is about to quit
+	if a.isQuitting() || a.config().TrayHintShown {
+		return
+	}
+	a.trayBalloon("Omni Web Server is still running", "Your sites stay available. To stop it, right-click this icon and choose Quit.", false)
+	_ = a.update(func(c *Config) error { c.TrayHintShown = true; return nil })
 }

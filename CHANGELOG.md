@@ -1,0 +1,40 @@
+# Changelog
+
+What changed for users in each version. Versions follow
+[Semantic Versioning](https://semver.org/).
+
+## 1.6.1
+
+### Fixed
+
+- Quitting from the tray icon or with `ows quit` now also closes the window.
+  After a crash the window stays and offers to start the server again.
+- MySQL and Redis are closed properly when Windows shuts down or you sign out.
+  Until now Windows ended them in the middle of their work.
+- MySQL is also closed properly when its root password was changed outside
+  Omni Web Server.
+- New installs get the current MySQL 8.4; since mysql.com stopped answering the
+  version check they got 8.4.6.
+- Starting again right after quitting waits for the old server instead of failing.
+
+### Security
+
+- MySQL's second port (33060) was open to the whole network; it is now limited to this PC.
+- Built with a supported Go version. 1.6.0 was built with Go 1.22, which no
+  longer gets security fixes.
+
+### Added
+
+- The first time you close the window, a notification says that the server keeps running.
+- Releases carry a proof that GitHub built them from this repository:
+  `gh attestation verify <file> --repo spasimirkirov/omni-web-server`.
+
+## 1.6.0
+
+- Desktop window instead of the dashboard in the browser.
+- The local API needs a key that is new on every start.
+- WordPress settings, Start with Windows, search in projects and logs, folder
+  picker, drag and drop, and Windows notifications.
+- The update check can be turned off in the installer.
+
+Older versions: see the [releases](https://github.com/spasimirkirov/omni-web-server/releases).

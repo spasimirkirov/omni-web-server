@@ -244,11 +244,6 @@ func (a *App) apacheStaticModules(bin string) map[string]bool {
 	return m
 }
 
-func (a *App) apacheModuleList(cfg *Config, ssl bool) []apacheModule {
-	mods, _ := a.apacheModuleListH2(cfg, ssl)
-	return mods
-}
-
 // apacheModuleListH2 also reports whether mod_http2 was added. HTTP/2 needs a
 // threaded MPM, so it is skipped with prefork.
 func (a *App) apacheModuleListH2(cfg *Config, ssl bool) ([]apacheModule, bool) {

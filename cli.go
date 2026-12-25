@@ -141,6 +141,7 @@ func hasFlag(args []string, f string) bool {
 }
 
 func cmdServe(root string, browser bool) error {
+	waitWhileQuitting(root)
 	// Already running (e.g. the shortcut clicked again): just show the dashboard.
 	if c, err := newClient(root); err == nil && c.running() {
 		fmt.Println("Omni Web Server is already running")
@@ -303,6 +304,17 @@ func (c *client) call(method, path string, body, out any) error {
 	return nil
 }
 
+// waitWhileQuitting lets a server that is just stopping finish, so that a new one can start.
+func waitWhileQuitting(root string) {
+	for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		c, err := newClient(root)
+		var ping struct{ Quitting bool }
+		if err != nil || c.call("GET", "/api/ping", nil, &ping) != nil || !ping.Quitting {
+			return
+		}
+	}
+}
+
 func (c *client) running() bool { return c.call("GET", "/api/ping", nil, nil) == nil }
 
 func (c *client) state() (*StateView, error) {
@@ -320,6 +332,7 @@ func need(args []string, n int, what string) error {
 func (c *client) run(cmd string, args []string) error {
 	switch cmd {
 	case "start":
+		waitWhileQuitting(c.root)
 		if !c.running() {
 			if err := startBackground(c.root, false, 0); err != nil {
 				return err

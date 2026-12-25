@@ -130,6 +130,9 @@ func waitForServer(root string, d time.Duration) (*client, error) {
 // cmdConnect tells the desktop window where the server is, as JSON. It starts
 // the server when needed, unless --no-start is given.
 func cmdConnect(root string, args []string) error {
+	if !hasFlag(args, "--no-start") {
+		waitWhileQuitting(root)
+	}
 	c, err := newClient(root)
 	if err != nil {
 		return err

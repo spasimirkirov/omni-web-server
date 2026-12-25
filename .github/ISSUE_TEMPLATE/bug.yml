@@ -1,0 +1,28 @@
+name: Bug report
+description: Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Steps to reproduce it help the most.
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Omni Web Server version
+      description: At the bottom of Settings, or `ows version`
+    validations: { required: true }
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 25H2
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The last lines of logs\omni.log or of the service's log (Logs tab). Remove passwords and private names.
+      render: text

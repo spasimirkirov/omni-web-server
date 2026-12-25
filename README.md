@@ -44,7 +44,10 @@
 [Importing existing projects](#importing-existing-projects) ·
 [Building from source](#building-from-source) ·
 [Privacy](#privacy) ·
-[Code signing policy](#code-signing-policy)
+[Code signing policy](#code-signing-policy) ·
+[Changelog](CHANGELOG.md) ·
+[Contributing](CONTRIBUTING.md) ·
+[Security](SECURITY.md)
 
 You control everything from a desktop window and from the tray icon next to the
 clock. Closing the window frees its memory; the server keeps running in the
@@ -420,7 +423,8 @@ folder to use.
 
 To publish a release, set `appVersion` in `app.go` and `version` in
 `desktop/Cargo.toml`, regenerate `rsrc_windows_amd64.syso` (below; a test checks
-that all three match), then push a matching tag:
+that all three match), describe the version in [CHANGELOG.md](CHANGELOG.md) (it becomes
+the release notes), then push a matching tag:
 `git tag v1.2.0 && git push origin v1.2.0`. GitHub Actions
 (`.github/workflows/build.yml`) then builds the same files and attaches them to
 the release. **Actions → Build → Run workflow** builds them without a release.
@@ -490,7 +494,9 @@ for free. If the project is accepted, the releases will use:
   stays until you remove it in `certmgr.msc` (see [HTTPS](#https)).
 
 Until then, compare a download with `SHA256SUMS.txt` of its release
-(`Get-FileHash <file>` in PowerShell).
+(`Get-FileHash <file>` in PowerShell). From 1.6.1 on, GitHub also proves that a file
+was built from this repository:
+`gh attestation verify <file> --repo spasimirkirov/omni-web-server`.
 
 ## License and credits
 

@@ -206,6 +206,22 @@ async fn save_ca(window: WebviewWindow) -> Result<bool, String> {
     .await
 }
 
+/// Closes the window when the server is quit (tray icon, "ows quit"). The
+/// server answers this request only then: after a crash the window stays and
+/// offers to start it again.
+fn close_with_server(app: AppHandle) {
+    loop {
+        let known = app.state::<Server>().0.lock().unwrap().clone();
+        if let Some(c) = known {
+            let req = ureq::get(&format!("{}/api/quit/wait", c.base)).set("X-Omni-Token", &c.token);
+            if req.call().is_ok() {
+                return app.exit(0);
+            }
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
 #[tauri::command]
 fn exit(app: AppHandle) {
     app.exit(0);
@@ -229,6 +245,11 @@ fn main() {
                 .build(),
         )
         .manage(Server::default())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            std::thread::spawn(move || close_with_server(handle));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![connect, api, open_external, pick_folder, save_ca, exit])
         // Shown once the page is there, so there is no white flash.
         .on_page_load(|webview, payload| {

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 )
@@ -87,9 +88,42 @@ func showError(msg string) {
 // a time, whichever folder it is in. The handle stays open until exit.
 func singleInstance() bool {
 	name, _ := syscall.UTF16PtrFromString(`Local\OmniWebServer.Serve`)
-	h, _, err := kernel32.NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(name)))
 	const errorAlreadyExists = syscall.Errno(183)
-	return h != 0 && err != errorAlreadyExists
+	// One that is just quitting holds it a moment longer than its port.
+	for end := time.Now().Add(3 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		h, _, err := kernel32.NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(name)))
+		if h != 0 && err != errorAlreadyExists {
+			return true
+		}
+		if h != 0 {
+			_ = syscall.CloseHandle(syscall.Handle(h))
+		}
+		if time.Now().After(end) {
+			return false
+		}
+	}
+}
+
+// signalMySQLStop asks a server started by us for a clean shutdown through the
+// event it creates for that (MySQL 8.4 and older ones or MariaDB name it differently).
+func signalMySQLStop(pid int) bool {
+	if pid == 0 {
+		return false
+	}
+	const eventModifyState = 0x0002
+	for _, format := range []string{"mysqld%d_shutdown", "MySQLShutdown%d"} {
+		name, _ := syscall.UTF16PtrFromString(fmt.Sprintf(format, pid))
+		h, _, _ := kernel32.NewProc("OpenEventW").Call(eventModifyState, 0, uintptr(unsafe.Pointer(name)))
+		if h == 0 {
+			continue
+		}
+		r, _, _ := kernel32.NewProc("SetEvent").Call(h)
+		_ = syscall.CloseHandle(syscall.Handle(h))
+		if r != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // initProcessGroup puts Omni Web Server in a job object that kills every child

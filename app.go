@@ -49,13 +49,14 @@ type App struct {
 	shares   map[string]*share
 	pools    map[string]*phpPool
 	tasks    *TaskManager
-	quit     chan struct{}
-	conn     connection // set once, before the dashboard is served
+	quitting chan struct{} // closed when stopping begins
+	quit     chan struct{} // closed when everything has stopped
+	conn     connection    // set once, before the dashboard is served
 	quitOnce sync.Once
 
 	// guarded by mu
 	upd         UpdateView
-	updNotified string // version the tray balloon was shown for
+	updNotified string                // version the tray balloon was shown for
 	wpURLs      map[string]wpURLCheck // WordPress home URLs read from the databases
 	wpChecking  bool
 }
@@ -77,6 +78,7 @@ func NewApp(root, www string) (*App, error) {
 		versions:    map[string]string{},
 		pools:       map[string]*phpPool{},
 		tasks:       NewTaskManager(),
+		quitting:    make(chan struct{}),
 		quit:        make(chan struct{}),
 	}
 	a.tasks.onEnd = a.notifyTask
@@ -613,6 +615,13 @@ func (a *App) StartAll() error {
 		return errors.New(strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+// stopDatabases closes MySQL and Redis, the services that keep data in memory.
+func (a *App) stopDatabases() error {
+	redis := make(chan error, 1)
+	go func() { redis <- a.redis.Stop() }()
+	return errors.Join(a.StopMySQL(), <-redis)
 }
 
 func (a *App) StopAll() error {
