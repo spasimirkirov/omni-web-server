@@ -72,7 +72,7 @@ try {
     @(@{ tag_name = "v$Version"; html_url = 'http://127.0.0.1:8899/'; body = 'notes'; assets = @(@{ name = $name; browser_download_url = "http://127.0.0.1:8899/v$Version/$name"; digest = 'sha256:' + (Get-FileHash $New).Hash.ToLower() }) }) |
         ConvertTo-Json -Depth 5 -AsArray | Set-Content "$feed\releases.json"
     $web = Start-Process python "-m http.server 8899 --bind 127.0.0.1 --directory `"$feed`"" -PassThru -WindowStyle Hidden
-    WaitFor 'the test release is served' { (Invoke-WebRequest http://127.0.0.1:8899/releases.json -SkipHttpErrorCheck -ErrorAction SilentlyContinue).StatusCode -eq 200 }
+    WaitFor 'the test release is served' { try { (Invoke-WebRequest http://127.0.0.1:8899/releases.json -UseBasicParsing).StatusCode -eq 200 } catch { $false } }
     & $ows quit
     WaitFor 'the server has ended' { -not (Get-Process ows, owsw -ErrorAction SilentlyContinue) }
     $released = (Get-FileHash $ows).Hash
