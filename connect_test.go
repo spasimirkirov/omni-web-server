@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -102,5 +103,17 @@ func TestDesktopVersion(t *testing.T) {
 	m := regexp.MustCompile(`(?m)^version = "(.+)"`).FindSubmatch(b)
 	if m == nil || string(m[1]) != appVersion {
 		t.Fatalf("desktop/Cargo.toml has version %s, app.go has %s", m[1], appVersion)
+	}
+	// The version Windows shows for ows.exe (UTF-16 in the resource file).
+	rsrc, err := os.ReadFile("rsrc_windows_amd64.syso")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []byte
+	for _, c := range []byte("ProductVersion\x00" + appVersion + "\x00") {
+		want = append(want, c, 0)
+	}
+	if !bytes.Contains(rsrc, want) {
+		t.Fatalf("rsrc_windows_amd64.syso is not for version %s: regenerate it (README, Building from source)", appVersion)
 	}
 }

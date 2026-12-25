@@ -24,6 +24,7 @@
   },
   "bundle": {
     "active": false,
+    "publisher": "Omni Web Server",
     "icon": ["../favicons/favicon.ico", "../favicons/android-chrome-512x512.png"]
   }
 }

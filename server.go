@@ -247,7 +247,9 @@ func (a *App) State() StateView {
 	if exists(a.composerPhar()) {
 		st.Tools.ComposerPath = a.composerPhar()
 		st.Tools.Composer = a.composerCurrent(cfg)
-		st.Tools.ComposerLatest = composerLatest.peek()
+		if !cfg.SkipUpdateCheck { // peek asks getcomposer.org
+			st.Tools.ComposerLatest = composerLatest.peek()
+		}
 	}
 	for v := range cfg.Node.Versions {
 		st.Tools.Node = append(st.Tools.Node, v)

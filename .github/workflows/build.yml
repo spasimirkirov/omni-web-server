@@ -63,4 +63,5 @@ jobs:
           cd dist
           sha256sum OmniWebServer-*-Setup.exe OmniWebServer-*-portable.zip > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" OmniWebServer-*-Setup.exe OmniWebServer-*-portable.zip SHA256SUMS.txt \
-            --title "Omni Web Server ${GITHUB_REF_NAME#v}" --generate-notes --prerelease
+            --title "Omni Web Server ${GITHUB_REF_NAME#v}" --generate-notes --prerelease \
+            --notes "[Code signing policy](https://github.com/$GITHUB_REPOSITORY#code-signing-policy) · [Privacy](https://github.com/$GITHUB_REPOSITORY#privacy)"

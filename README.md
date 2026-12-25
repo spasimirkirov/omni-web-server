@@ -42,7 +42,9 @@
 [How it works](#how-it-works) ·
 [Troubleshooting](#troubleshooting) ·
 [Importing existing projects](#importing-existing-projects) ·
-[Building from source](#building-from-source)
+[Building from source](#building-from-source) ·
+[Privacy](#privacy) ·
+[Code signing policy](#code-signing-policy)
 
 You control everything from a desktop window and from the tray icon next to the
 clock. Closing the window frees its memory; the server keeps running in the
@@ -417,7 +419,8 @@ alone. `OMNI_OWS` and `OMNI_ROOT` tell `OmniDesktop.exe` which `ows.exe` and
 folder to use.
 
 To publish a release, set `appVersion` in `app.go` and `version` in
-`desktop/Cargo.toml` (a test checks that they match), then push a matching tag:
+`desktop/Cargo.toml`, regenerate `rsrc_windows_amd64.syso` (below; a test checks
+that all three match), then push a matching tag:
 `git tag v1.2.0 && git push origin v1.2.0`. GitHub Actions
 (`.github/workflows/build.yml`) then builds the same files and attaches them to
 the release. **Actions → Build → Run workflow** builds them without a release.
@@ -427,7 +430,7 @@ the release. **Actions → Build → Run workflow** builds them without a releas
 
 ```sh
 go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon logo.png --manifest cli \
-  --product-name "Omni Web Server" --product-version 1.2.0 --file-version 1.2.0.0 \
+  --product-name "Omni Web Server" --product-version 1.6.0 --file-version 1.6.0.0 \
   --file-description "Omni Web Server - Apache, PHP, MySQL for Windows" \
   --copyright "Omni Web Server" --original-filename ows.exe
 ```
@@ -438,6 +441,54 @@ The favicons in `favicons/` and `web/` are generated from `logo.png` as well.
 Omni Web Server also runs on Linux. On first run it finds the system's Apache,
 `php-cgi*`, MySQL or MariaDB, Redis and Mailpit. The interface opens in the
 browser there; the window compiles on Linux in CI but is not released yet.
+
+## Privacy
+
+Omni Web Server has no telemetry, no accounts and no advertising. It never sends
+your projects, databases, settings or anything that identifies you. As with any
+download, the servers below see your IP address and the name of the program.
+
+- **By itself, only to look for new versions:** once a day it asks GitHub
+  (`api.github.com`) for its own releases and `windows.php.net` for PHP releases;
+  while the window is open and Composer is installed, it asks `getcomposer.org`
+  for the newest Composer. Turn all of this off in the installer (**Check for
+  updates once a day**) or later under **Settings → Updates**.
+- **When you ask for it:** installing a component, creating or cloning a
+  project, opening the lists of versions and the **Tools** tab (winget) contact
+  the publisher of that software, for example Apache Lounge, MySQL, Packagist,
+  endoflife.date, WordPress.org or GitHub.
+- **Share** makes the chosen site public through a Cloudflare tunnel until you
+  stop it. Cloudflare's [privacy policy](https://www.cloudflare.com/privacypolicy/) applies.
+- Software you install through Omni Web Server, and the Microsoft Edge WebView2
+  Runtime that shows the window
+  ([privacy](https://learn.microsoft.com/microsoft-edge/webview2/concepts/data-privacy)),
+  follow their publishers' policies.
+
+## Code signing policy
+
+**Status: the releases are not signed yet.** The project is preparing an
+application to the [SignPath Foundation](https://signpath.org/), which signs
+open source programs for free. If it is accepted, the releases will use:
+
+> Free code signing provided by [SignPath.io](https://about.signpath.io/),
+> certificate by [SignPath Foundation](https://signpath.org/)
+
+- **Committer, reviewer and approver:**
+  [@spasimirkirov](https://github.com/spasimirkirov). Changes from others are
+  reviewed before they are merged, and every signing request is approved by hand.
+- Only files built by GitHub Actions from this repository are signed:
+  `ows.exe`, `owsw.exe`, `OmniDesktop.exe` and the installer. Apache, PHP, MySQL
+  and the other components are downloaded from their publishers and are not
+  signed by this project.
+- **Privacy:** see [Privacy](#privacy).
+- **System changes:** the installer and the dashboard name each change to PATH,
+  the hosts file, DNS, certificates and Windows Defender before it is made.
+  Uninstalling removes the hosts entries, the DNS rule, the PATH entry and the
+  registry key. The local HTTPS certificate authority, if you chose to trust it,
+  stays until you remove it in `certmgr.msc` (see [HTTPS](#https)).
+
+Until then, compare a download with `SHA256SUMS.txt` of its release
+(`Get-FileHash <file>` in PowerShell).
 
 ## License and credits
 

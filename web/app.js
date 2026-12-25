@@ -607,7 +607,7 @@ function renderSettings() {
     <h2>Updates</h2>
     <div class="panel pad"><div class="form-grid">
       <label>Check for updates</label><div><label class="switch"><input type="checkbox" data-setting="check_updates" ${S.update.enabled ? "checked" : ""}><span></span></label>
-        <div class="hint">Once a day, Omni Web Server asks GitHub whether a newer version exists and shows a banner here. Nothing is downloaded or installed by itself.</div></div>
+        <div class="hint">Asks GitHub once a day whether a newer version exists, windows.php.net for new PHP versions and, while this window is open, getcomposer.org for Composer. Nothing about you or your projects is sent. Nothing is downloaded or installed by itself.</div></div>
       <label>Version</label><div class="row"><span class="mono small">v${esc(S.version)}</span>
         <span class="small ${S.update.error ? "err" : "muted"}">${S.update.error ? "Last check failed: " + esc(S.update.error)
           : S.update.available ? `Version ${esc(S.update.version)} is available. <a href="${esc(S.update.url)}" target="_blank" rel="noopener">Download</a>`

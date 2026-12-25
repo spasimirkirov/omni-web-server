@@ -63,11 +63,12 @@ Usage: ows.exe [command]
   node [default <ver>]           bundled Node.js from older versions: list / choose the default
   share <site> [off]             public https URL for a site (Cloudflare quick tunnel)
 
-  init [--www <folder>] [--install apache,php,mysql,...] [--path on|off] [--admin on|off]
+  init [--www <folder>] [--install apache,php,mysql,...] [--path on|off] [--admin on|off] [--updates on|off]
                                  prepare settings without starting (used by the installer);
                                  --install queues downloads for the first start,
                                  --path puts php, composer, mysql and ows on the user PATH,
-                                 --admin starts the server as administrator from the window
+                                 --admin starts the server as administrator from the window,
+                                 --updates checks for new versions once a day
   cleanup                        remove hosts entries, DNS rule, PATH entry and registry key
   db                             list databases
   db create|drop <name>          create or drop a database
@@ -170,7 +171,7 @@ func cmdServe(root string, browser bool) error {
 // cmdInit prepares the folder (settings, www) without starting services. The
 // installer runs it with the www folder the user picked.
 func cmdInit(root string, args []string) error {
-	www, install, path, admin := "", "", "", ""
+	www, install, path, admin, updates := "", "", "", "", ""
 	for i := 0; i+1 < len(args); i++ {
 		switch args[i] {
 		case "--www":
@@ -181,6 +182,8 @@ func cmdInit(root string, args []string) error {
 			path = args[i+1]
 		case "--admin":
 			admin = args[i+1]
+		case "--updates":
+			updates = args[i+1]
 		}
 	}
 	if admin != "" && admin != "on" && admin != "off" {
@@ -189,9 +192,15 @@ func cmdInit(root string, args []string) error {
 	if path != "" && path != "on" && path != "off" {
 		return errors.New("usage: ows init --path on|off")
 	}
+	if updates != "" && updates != "on" && updates != "off" {
+		return errors.New("usage: ows init --updates on|off")
+	}
 	app, err := NewApp(root, www)
 	if err != nil {
 		return err
+	}
+	if updates != "" {
+		app.cfg.SkipUpdateCheck = updates == "off"
 	}
 	if path != "" {
 		app.cfg.AddToPath = path == "on"
