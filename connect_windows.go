@@ -36,12 +36,17 @@ func startElevated(exe string, args []string, window uintptr) error {
 	for i, a := range args {
 		quoted[i] = syscall.EscapeArg(a)
 	}
+	return startElevatedLine(exe, strings.Join(quoted, " "), window)
+}
+
+// startElevatedLine takes the arguments as one line, for programs with their own quoting.
+func startElevatedLine(exe, args string, window uintptr) error {
 	verb, _ := syscall.UTF16PtrFromString("runas")
 	file, err := syscall.UTF16PtrFromString(exe)
 	if err != nil {
 		return err
 	}
-	params, err := syscall.UTF16PtrFromString(strings.Join(quoted, " "))
+	params, err := syscall.UTF16PtrFromString(args)
 	if err != nil {
 		return err
 	}

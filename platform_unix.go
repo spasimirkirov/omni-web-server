@@ -161,6 +161,10 @@ func (a *App) trayBalloon(title, text string, isError bool) {}
 // singleInstance is Windows-only; elsewhere the dashboard port check is enough.
 func singleInstance() bool { return true }
 
+func (a *App) runSetup(file, sum string) error { return errors.New("the installer is for Windows") }
+
+func cmdRunSetup(root string, args []string) error { return errors.New("the installer is for Windows") }
+
 func systemVersion() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
 // signalMySQLStop exists on Windows only; mysqladmin does it here.

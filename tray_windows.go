@@ -355,7 +355,18 @@ func showTrayMenu(hwnd uintptr) {
 	add(menu, "Open Omni Web Server", func() { a.openDashboard() })
 	procSetMenuDefaultItem.Call(menu, 100, 0)
 	if u := a.updateView(); u.Available {
-		add(menu, "Download version "+u.Version+"…", func() { _ = openURL(u.URL) })
+		if u.CanInstall {
+			add(menu, "Update to version "+u.Version+"…", func() {
+				if !confirmElevated("Update Omni Web Server to version " + u.Version + " now?\n\nYour sites stop for about a minute.") {
+					return
+				}
+				if _, err := a.startUpdate(); err != nil {
+					a.trayBalloon("Omni Web Server", err.Error(), true)
+				}
+			})
+		} else {
+			add(menu, "Download version "+u.Version+"…", func() { _ = openURL(u.URL) })
+		}
 	}
 	sep(menu)
 	add(menu, "Start all", service("all", "start"))

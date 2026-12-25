@@ -62,6 +62,43 @@ try {
     WaitFor 'the window closes' { -not (Get-Process OmniDesktop -ErrorAction SilentlyContinue) }
     Check 'the server runs on without the window' (Running)
 
+    Write-Host '--- Update now'
+    # The same programs, built to believe that they are version 0.0.1 and to
+    # look for releases on this machine.
+    $feed = Join-Path $env:RUNNER_TEMP 'feed'
+    $name = "OmniWebServer-$Version-Setup.exe"
+    New-Item -ItemType Directory -Force "$feed\v$Version" | Out-Null
+    Copy-Item $New "$feed\v$Version\$name"
+    @(@{ tag_name = "v$Version"; html_url = 'http://127.0.0.1:8899/'; body = 'notes'; assets = @(@{ name = $name; browser_download_url = "http://127.0.0.1:8899/v$Version/$name"; digest = 'sha256:' + (Get-FileHash $New).Hash.ToLower() }) }) |
+        ConvertTo-Json -Depth 5 -AsArray | Set-Content "$feed\releases.json"
+    $web = Start-Process python "-m http.server 8899 --bind 127.0.0.1 --directory `"$feed`"" -PassThru -WindowStyle Hidden
+    & $ows quit
+    WaitFor 'the server has ended' { -not (Get-Process ows, owsw -ErrorAction SilentlyContinue) }
+    $released = (Get-FileHash $ows).Hash
+    go build -ldflags '-X main.updateFrom=0.0.1 -X main.releasesAPI=http://127.0.0.1:8899/releases.json -X main.releaseFiles=http://127.0.0.1:8899/' -o $ows .
+    if ($LASTEXITCODE) { throw 'go build failed' }
+    Copy-Item $ows "$dir\owsw.exe"
+    # Choices of the user that an update must not undo.
+    $desktop = "$([Environment]::GetFolderPath('Desktop'))\Omni Web Server.lnk"
+    Remove-Item $desktop -ErrorAction SilentlyContinue
+    $settings = Get-Content "$dir\omni.json" -Raw
+    Start-Process "$dir\OmniDesktop.exe"
+    WaitFor 'the window started the old version' { Running }
+    $c = & $ows connect --no-start | ConvertFrom-Json
+    $h = @{ 'X-Omni-Token' = $c.token }
+    $u = Invoke-RestMethod "$($c.base)/api/update/check" -Method Post -Headers $h
+    Check "it finds the new version $($u.error)" ($u.available -and $u.can_install -and $u.version -eq $Version)
+    $before = (Get-Process OmniDesktop).Id
+    Invoke-RestMethod "$($c.base)/api/update/install" -Method Post -Headers $h | Out-Null
+    WaitFor 'the programs were replaced' { (Get-FileHash $ows -ErrorAction SilentlyContinue).Hash -eq $released -and (Get-FileHash "$dir\owsw.exe" -ErrorAction SilentlyContinue).Hash -ne $null }
+    WaitFor 'the server runs again' { Running }
+    WaitFor 'a new window is open' { $w = Get-Process OmniDesktop -ErrorAction SilentlyContinue; $w -and $w.Id -ne $before -and $w.MainWindowTitle }
+    Check 'the settings are unchanged' ((Get-Content "$dir\omni.json" -Raw) -eq $settings)
+    Check 'no desktop shortcut came back' (-not (Test-Path $desktop))
+    Stop-Process $web.Id
+    (Get-Process OmniDesktop).CloseMainWindow() | Out-Null
+    WaitFor 'the window closes again' { -not (Get-Process OmniDesktop -ErrorAction SilentlyContinue) }
+
     Write-Host '--- uninstall'
     # _?= runs the uninstaller in place, so that it can be waited for.
     Run "$dir\uninstall.exe" "/S _?=$dir"

@@ -88,7 +88,8 @@ function renderNotices() {
   const u = S.update || {};
   const banner = u.available && !updateDismissed(u.version) ? `<div class="notice info">
       <span><strong>Omni Web Server ${esc(u.version)}</strong> is available (you have ${esc(S.version)}).</span><span class="spacer"></span>
-      <a class="btn small primary" href="${esc(u.url)}" target="_blank" rel="noopener">What's new &amp; download</a>
+      <a class="btn small ${u.can_install ? "" : "primary"}" href="${esc(u.url)}" target="_blank" rel="noopener">What's new${u.can_install ? "" : " &amp; download"}</a>
+      ${u.can_install ? `<button class="btn small primary" data-act="update-install">Update now</button>` : ""}
       <button class="btn small" data-act="update-later">Later</button></div>` : "";
   $("#notices").innerHTML = banner + (S.warnings || []).map(w => `<div class="notice warn">${esc(w)}</div>`).join("");
   const tasks = S.tasks || [];
@@ -608,11 +609,12 @@ function renderSettings() {
     <h2>Updates</h2>
     <div class="panel pad"><div class="form-grid">
       <label>Check for updates</label><div><label class="switch"><input type="checkbox" data-setting="check_updates" ${S.update.enabled ? "checked" : ""}><span></span></label>
-        <div class="hint">Asks GitHub once a day whether a newer version exists, windows.php.net for new PHP versions and, while this window is open, getcomposer.org for Composer. Nothing about you or your projects is sent. Nothing is downloaded or installed by itself.</div></div>
+        <div class="hint">Asks GitHub once a day whether a newer version exists, windows.php.net for new PHP versions and, while this window is open, getcomposer.org for Composer. Nothing about you or your projects is sent. Nothing is installed until you choose Update now.</div></div>
       <label>Version</label><div class="row"><span class="mono small">v${esc(S.version)}</span>
         <span class="small ${S.update.error ? "err" : "muted"}">${S.update.error ? "Last check failed: " + esc(S.update.error)
-          : S.update.available ? `Version ${esc(S.update.version)} is available. <a href="${esc(S.update.url)}" target="_blank" rel="noopener">Download</a>`
+          : S.update.available ? `Version ${esc(S.update.version)} is available. <a href="${esc(S.update.url)}" target="_blank" rel="noopener">${S.update.can_install ? "What's new" : "Download"}</a>`
           : S.update.checked ? "Up to date (checked " + esc(new Date(S.update.checked).toLocaleString()) + ")" : ""}</span>
+        ${S.update.can_install ? `<button class="btn primary" data-act="update-install">Update now</button>` : ""}
         <button class="btn" data-act="update-check">Check now</button></div>
     </div></div>
     <h2>Startup</h2>
@@ -1394,6 +1396,11 @@ document.addEventListener("click", async e => {
         try { localStorage.setItem("omni-update-later", S.update.version); } catch (e) {}
         return renderNotices();
       }
+      case "update-install": {
+        if (!await ask(`Update to version ${S.update.version} now? Your sites and databases stop for about a minute. Omni Web Server closes and opens again by itself; your projects and settings stay. Windows may ask for permission.`, "Update now")) return;
+        const t = await act("POST", "/api/update/install");
+        return taskDialog(t.id, "", () => refresh(true));
+      }
       case "update-check": {
         S.update = await api("POST", "/api/update/check");
         renderNotices();
@@ -1467,6 +1474,11 @@ document.addEventListener("input", e => {
   try { saved = localStorage.getItem("omni-tab") || "overview"; } catch (e) {}
   const tabs = ["overview", "php", "tools", "activity", "logs", "settings"].concat(importCache.length ? ["import"] : []);
   showTab(tabs.includes(saved) ? saved : "overview");
+  try {
+    const before = localStorage.getItem("omni-version");
+    localStorage.setItem("omni-version", S.version);
+    if (before && before !== S.version) toast("Updated to version " + S.version);
+  } catch (e) {}
   // Nothing to update while nobody can see it.
   setInterval(() => { if (!document.hidden) refresh(false); }, 2000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(false); });

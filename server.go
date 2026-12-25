@@ -787,6 +787,13 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /api/update/check", handle(func(r *http.Request) (any, error) {
 		return a.checkUpdate(), nil
 	}))
+	mux.HandleFunc("POST /api/update/install", handle(func(r *http.Request) (any, error) {
+		t, err := a.startUpdate()
+		if err != nil {
+			return nil, err
+		}
+		return t.View(), nil
+	}))
 	mux.HandleFunc("POST /api/quit", handle(func(r *http.Request) (any, error) {
 		go a.Shutdown()
 		return nil, nil
@@ -1268,6 +1275,7 @@ func (a *App) Serve(openBrowser bool) error {
 		a.log.Printf("apply: %v", err)
 	}
 	a.removeUnfinishedProjects()
+	a.removeOldSetups()
 	go a.watch()
 	go a.updateLoop()
 	a.startTray()

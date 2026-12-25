@@ -2,6 +2,8 @@
 ;   makensis -DVERSION=1.1.0 -DSRCDIR=..\dist\OmniWebServer installer\omni.nsi
 ;
 ; Silent install:  OmniWebServer-Setup.exe /S /WWW=D:\Projects [/NOPATH] /D=C:\OmniWebServer
+; Update from the dashboard (replaces the programs, keeps every choice, starts them again):
+;   OmniWebServer-Setup.exe /S /UPDATE [/ELEVATED] /D=C:\OmniWebServer
 ; (/D must be last and unquoted, as with every NSIS installer)
 
 Unicode true
@@ -9,7 +11,7 @@ ManifestDPIAware true
 SetCompressor /SOLID lzma
 
 !ifndef VERSION
-  !define VERSION "1.7.0"
+  !define VERSION "1.8.0"
 !endif
 !ifndef SRCDIR
   !define SRCDIR "..\dist\OmniWebServer"
@@ -52,6 +54,8 @@ VIAddVersionKey "LegalCopyright" "${APPNAME}"
 !include "Sections.nsh"
 
 Var WWWDir
+Var Update   ; "1": started by "Update now"
+Var Elevated ; "1": the server ran as administrator
 Var Pending
 Var StartMenuFolder
 Var MigrateKind
@@ -194,6 +198,18 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $WWWDir $1
   ${EndIf}
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  ${IfNot} ${Errors}
+    StrCpy $Update "1"
+    ClearErrors
+    ${GetOptions} $0 "/ELEVATED" $1
+    ${IfNot} ${Errors}
+      StrCpy $Elevated "1"
+    ${EndIf}
+    Call OnlyPrograms
+    Return
+  ${EndIf}
   Call DetectOldStack
   Call KeepAutorun
   Call KeepPath
@@ -225,6 +241,28 @@ Section "!Omni Web Server" SecCore
     Pop $0
     Sleep 2500
   ${EndIf}
+
+  ; A large database takes longer to close: wait until the programs can be replaced.
+  ${For} $1 1 60
+    ClearErrors
+    ${If} ${FileExists} "$INSTDIR\${APPEXE}"
+      FileOpen $0 "$INSTDIR\${APPEXE}" a
+      ${IfNot} ${Errors}
+        FileClose $0
+      ${EndIf}
+    ${EndIf}
+    ${IfNot} ${Errors}
+    ${AndIf} ${FileExists} "$INSTDIR\${APPEXEW}"
+      FileOpen $0 "$INSTDIR\${APPEXEW}" a
+      ${IfNot} ${Errors}
+        FileClose $0
+      ${EndIf}
+    ${EndIf}
+    ${IfNot} ${Errors}
+      ${ExitFor}
+    ${EndIf}
+    Sleep 1000
+  ${Next}
 
   ; An open window would keep its exe locked.
   nsExec::Exec 'taskkill /F /IM "${APPGUI}"'
@@ -337,6 +375,18 @@ SectionEnd
 ; Runs last: shortcuts, then settings + PATH + registry through omni init.
 Section "-Finalize"
   SetShellVarContext current
+  ${If} $Update == "1"
+    ; Shortcuts, PATH and settings stay as they are.
+    nsExec::ExecToLog '"$INSTDIR\${APPEXE}" --root "$INSTDIR" init'
+    Pop $0
+    ${If} $Elevated == "1"
+      ; "connect" starts the server, elevated like this installer, and waits for it.
+      nsExec::Exec '"$INSTDIR\${APPEXE}" --root "$INSTDIR" connect'
+      Pop $0
+    ${EndIf}
+    Call RunApp ; starts the server when it does not run yet
+    Return
+  ${EndIf}
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
     CreateDirectory "$SMPROGRAMS\$StartMenuFolder"
     CreateShortCut "$SMPROGRAMS\$StartMenuFolder\${APPNAME}.lnk" "$INSTDIR\${APPGUI}" "" "$INSTDIR\omni.ico"
@@ -453,6 +503,19 @@ Function KeepPath
   ${IfNot} ${Errors}
     !insertmacro UnselectSection ${SecPath}
   ${EndIf}
+FunctionEnd
+
+; An update installs no components and changes no choices.
+Function OnlyPrograms
+  !insertmacro UnselectSection ${SecApache}
+  !insertmacro UnselectSection ${SecPHP}
+  !insertmacro UnselectSection ${SecMySQL}
+  !insertmacro UnselectSection ${SecComposer}
+  !insertmacro UnselectSection ${SecMailpit}
+  !insertmacro UnselectSection ${SecPath}
+  !insertmacro UnselectSection ${SecAdmin}
+  !insertmacro UnselectSection ${SecDesktop}
+  !insertmacro UnselectSection ${SecUpdates}
 FunctionEnd
 
 ; Lists every step before the user commits to the import.

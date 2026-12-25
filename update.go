@@ -2,7 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -11,30 +14,46 @@ import (
 
 // Update check: once a day Omni Web Server asks GitHub for the newest release
 // and, when it is newer than this build, shows a banner in the dashboard and an
-// entry in the tray menu. Installing stays manual: the link opens the release
-// page and the user runs the new Setup.exe.
+// entry in the tray menu. "Update now" downloads the Setup.exe of that release,
+// compares its checksum with the one GitHub gives and runs it with /UPDATE: it
+// stops this server, replaces the programs and starts everything again.
 
-const (
+const releasesPage = "https://github.com/spasimirkirov/omni-web-server/releases"
+
+// Variables only so that scripts/test-installer.ps1 can build a copy that finds
+// a newer version on the test machine (go build -ldflags -X).
+var (
 	releasesAPI  = "https://api.github.com/repos/spasimirkirov/omni-web-server/releases?per_page=20"
-	releasesPage = "https://github.com/spasimirkirov/omni-web-server/releases"
+	releaseFiles = "https://github.com/spasimirkirov/omni-web-server/releases/download/"
+	updateFrom   = appVersion
 )
 
 type UpdateView struct {
-	Enabled   bool   `json:"enabled"`
-	Available bool   `json:"available"`
-	Version   string `json:"version,omitempty"`
-	URL       string `json:"url,omitempty"`
-	Notes     string `json:"notes,omitempty"`
-	Checked   string `json:"checked,omitempty"`
-	Error     string `json:"error,omitempty"`
+	Enabled    bool   `json:"enabled"`
+	Available  bool   `json:"available"`
+	Version    string `json:"version,omitempty"`
+	URL        string `json:"url,omitempty"`
+	CanInstall bool   `json:"can_install"` // "Update now" works; otherwise only the link
+	Notes      string `json:"notes,omitempty"`
+	Checked    string `json:"checked,omitempty"`
+	Error      string `json:"error,omitempty"`
+
+	setup ghAsset
+}
+
+type ghAsset struct {
+	Name   string `json:"name"`
+	URL    string `json:"browser_download_url"`
+	Digest string `json:"digest"` // "sha256:<hex>", computed by GitHub
 }
 
 type ghRelease struct {
-	Tag        string `json:"tag_name"`
-	URL        string `json:"html_url"`
-	Body       string `json:"body"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
+	Tag        string    `json:"tag_name"`
+	URL        string    `json:"html_url"`
+	Body       string    `json:"body"`
+	Draft      bool      `json:"draft"`
+	Prerelease bool      `json:"prerelease"`
+	Assets     []ghAsset `json:"assets"`
 }
 
 // parseVersion turns "v1.2.3" or "1.2.3-beta" into [1 2 3]; ok is false for
@@ -107,7 +126,7 @@ func (a *App) checkUpdate() UpdateView {
 	a.upd = v
 	a.mu.Unlock()
 	if notify {
-		a.trayBalloon("Omni Web Server "+v.Version+" is available", "Open the dashboard or the tray menu to download it.", false)
+		a.trayBalloon("Omni Web Server "+v.Version+" is available", "Open Omni Web Server and choose Update now.", false)
 	}
 	return a.updateView()
 }
@@ -122,7 +141,7 @@ func (a *App) fetchUpdate(v *UpdateView) error {
 	if err := json.NewDecoder(resp.Body).Decode(&rels); err != nil {
 		return fmt.Errorf("reading the release list: %v", err)
 	}
-	cur, ok := parseVersion(appVersion)
+	cur, ok := parseVersion(updateFrom)
 	r, latest, found := newestRelease(rels)
 	if !ok || !found || !versionNewer(latest, cur) {
 		return nil
@@ -133,6 +152,8 @@ func (a *App) fetchUpdate(v *UpdateView) error {
 	if v.URL == "" {
 		v.URL = releasesPage
 	}
+	v.setup = setupAsset(r)
+	v.CanInstall = v.setup.URL != "" && a.installedBySetup()
 	v.Notes = r.Body
 	if len(v.Notes) > 1500 {
 		v.Notes = v.Notes[:1500] + "…"
@@ -158,5 +179,64 @@ func (a *App) updateLoop() {
 				_, _ = phpCatalog()
 			}
 		}
+	}
+}
+
+// setupAsset is the installer of a release. Only a file of this project with a
+// checksum counts; an empty one means that the user has to download it.
+func setupAsset(r ghRelease) ghAsset {
+	want := "OmniWebServer-" + strings.TrimPrefix(r.Tag, "v") + "-Setup.exe"
+	for _, f := range r.Assets {
+		if f.Name == want && f.URL == releaseFiles+r.Tag+"/"+want && len(strings.TrimPrefix(f.Digest, "sha256:")) == 64 {
+			return f
+		}
+	}
+	return ghAsset{}
+}
+
+// installedBySetup: not the portable zip or a build from source, which have
+// nothing the installer could update.
+func (a *App) installedBySetup() bool {
+	exe, err := os.Executable()
+	return err == nil && runtime.GOOS == "windows" && !devCopy &&
+		strings.EqualFold(filepath.Dir(exe), filepath.Clean(a.root)) && exists(a.path("uninstall.exe"))
+}
+
+// startUpdate installs the release found by the last check.
+func (a *App) startUpdate() (*Task, error) {
+	v := a.updateView()
+	if !v.Available || !v.CanInstall {
+		return nil, badRequest("there is no update that can be installed from here")
+	}
+	title := "Update to version " + v.Version
+	if a.tasks.Busy(title) {
+		return nil, badRequest("%s is already running", title)
+	}
+	return a.tasks.Run(title, func(t *Task) error {
+		sum := strings.TrimPrefix(v.setup.Digest, "sha256:")
+		file, err := a.download(t, v.setup.URL, "", sum)
+		if err != nil {
+			return err
+		}
+		t.Set("Waiting for your permission in the Windows prompt", -1)
+		a.log.Printf("updating from %s to %s", appVersion, v.Version)
+		if err := a.runSetup(file, sum); err != nil {
+			return err
+		}
+		t.Set("Installing. Omni Web Server closes and opens again by itself.", -1)
+		select {
+		case <-a.quitting: // by the installer
+			return nil
+		case <-time.After(3 * time.Minute):
+			return errors.New("the installer did not finish; download it and run it yourself: " + v.URL)
+		}
+	}), nil
+}
+
+// removeOldSetups deletes the installers of earlier updates.
+func (a *App) removeOldSetups() {
+	old, _ := filepath.Glob(a.path("tmp", "downloads", "OmniWebServer-*-Setup.exe"))
+	for _, f := range old {
+		_ = os.Remove(f)
 	}
 }
