@@ -18,11 +18,11 @@
 > working goes for a real developer tool.
 
 > [!IMPORTANT]
-> **A personal project.** Omni Web Server is built for my own daily work and
-> follows my own taste. It comes with no support, roadmap or promises. You are
-> free to fork it and change it however you like: that is what the
-> [MIT License](LICENSE) is for. Issues and pull requests are welcome, but I may
-> not act on them.
+> **Actively maintained.** Omni Web Server started as a tool for my own daily
+> work and I keep developing it: new versions, fixes and security updates.
+> [Issues](https://github.com/spasimirkirov/omni-web-server/issues) and pull
+> requests are welcome; as I do this in my free time, an answer may take a
+> while. You are also free to fork it under the [MIT License](LICENSE).
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-in%20development-orange" alt="Status: in development">
@@ -466,9 +466,9 @@ download, the servers below see your IP address and the name of the program.
 
 ## Code signing policy
 
-**Status: the releases are not signed yet.** The project is preparing an
-application to the [SignPath Foundation](https://signpath.org/), which signs
-open source programs for free. If it is accepted, the releases will use:
+**Status: the releases are not signed yet.** The plan is to apply later to the
+[SignPath Foundation](https://signpath.org/), which signs open source programs
+for free. If the project is accepted, the releases will use:
 
 > Free code signing provided by [SignPath.io](https://about.signpath.io/),
 > certificate by [SignPath Foundation](https://signpath.org/)
@@ -492,7 +492,7 @@ Until then, compare a download with `SHA256SUMS.txt` of its release
 
 ## License and credits
 
-Omni Web Server is released under the [MIT License](LICENSE). It is a
-personal project: fork it, rename it, change it to suit you.
+Omni Web Server is released under the [MIT License](LICENSE). You
+may fork it, rename it and change it to suit you.
 [CREDITS.md](CREDITS.md) lists the projects it installs and builds on, and
 their licenses.
