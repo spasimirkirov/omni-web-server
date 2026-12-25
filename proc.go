@@ -62,6 +62,16 @@ func (p *Proc) Status() ProcStatus {
 	return st
 }
 
+// PID is the process id, 0 when it does not run.
+func (p *Proc) PID() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.cmd == nil || p.cmd.Process == nil {
+		return 0
+	}
+	return p.cmd.Process.Pid
+}
+
 func (p *Proc) Running() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()

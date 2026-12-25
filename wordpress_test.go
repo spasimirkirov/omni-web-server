@@ -64,7 +64,7 @@ func TestSetWPConstant(t *testing.T) {
 	}
 	// remove takes the whole line
 	out, _ = setWPConstant(out, "WP_DEBUG_LOG", "")
-	if strings.Contains(out, "\ndefine( 'WP_DEBUG_LOG'") || strings.Contains(out, "\r\n\r\n\r\n") ||!strings.Contains(out, "// define( 'WP_DEBUG_LOG', true );\r\n") {
+	if strings.Contains(out, "\ndefine( 'WP_DEBUG_LOG'") || strings.Contains(out, "\r\n\r\n\r\n") || !strings.Contains(out, "// define( 'WP_DEBUG_LOG', true );\r\n") {
 		t.Errorf("remove:\n%s", out)
 	}
 	// no anchor at all

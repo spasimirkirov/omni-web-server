@@ -39,6 +39,7 @@ var (
 	procGetCursorPos          = user32.NewProc("GetCursorPos")
 	procSetForegroundWindow   = user32.NewProc("SetForegroundWindow")
 	procLoadIcon              = user32.NewProc("LoadIconW")
+	procBlockReason           = user32.NewProc("ShutdownBlockReasonCreate")
 	procShellNotifyIcon       = shell32.NewProc("Shell_NotifyIconW")
 	procExtractIconEx         = shell32.NewProc("ExtractIconExW")
 	procGetModuleHandle       = kernel32.NewProc("GetModuleHandleW")
@@ -49,6 +50,8 @@ const (
 	wmNull          = 0x0000
 	wmDestroy       = 0x0002
 	wmClose         = 0x0010
+	wmQueryEnd      = 0x0011
+	wmEndSession    = 0x0016
 	wmLButtonDblClk = 0x0203
 	wmRButtonUp     = 0x0205
 	wmApp           = 0x8000
@@ -146,6 +149,9 @@ func (a *App) trayNotifyData(flags uint32) notifyIconData {
 
 // startTray shows the tray icon and runs its message loop on a dedicated thread.
 func (a *App) startTray() {
+	// Windows ends programs from high to low (default 0x280): this one has to
+	// close the databases before Windows ends them.
+	kernel32.NewProc("SetProcessShutdownParameters").Call(0x3FF, 0)
 	ready := make(chan bool, 1)
 	go func() {
 		runtime.LockOSThread()
@@ -226,6 +232,16 @@ func trayWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 			}
 		case wmRButtonUp:
 			showTrayMenu(hwnd)
+		}
+		return 0
+	case wmQueryEnd:
+		return 1
+	case wmEndSession: // Windows shuts down or the user signs out
+		if a := trayApp(); a != nil && wparam != 0 {
+			// Shown if it takes longer than the 5 seconds Windows allows.
+			why, _ := syscall.UTF16PtrFromString("Saving your databases")
+			procBlockReason.Call(hwnd, uintptr(unsafe.Pointer(why)))
+			a.shutdownWithWindows() // Windows may end this process once this returns
 		}
 		return 0
 	case wmClose:

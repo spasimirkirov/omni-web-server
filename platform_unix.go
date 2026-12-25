@@ -160,6 +160,9 @@ func (a *App) trayBalloon(title, text string, isError bool) {}
 // singleInstance is Windows-only; elsewhere the dashboard port check is enough.
 func singleInstance() bool { return true }
 
+// signalMySQLStop exists on Windows only; mysqladmin does it here.
+func signalMySQLStop(pid int) bool { return false }
+
 // totalRAMMB is the installed physical memory in MB (0 when unknown).
 func totalRAMMB() int {
 	b, err := os.ReadFile("/proc/meminfo")

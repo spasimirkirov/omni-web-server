@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -12,6 +14,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Extra services next to Apache/PHP/MySQL: Mailpit (catches outgoing mail)
@@ -139,11 +142,20 @@ func (a *App) redisCmd(cfg *Config) (*exec.Cmd, error) {
 }
 
 func (a *App) redisShutdown(cfg *Config) error {
-	cli := filepath.Join(filepath.Dir(a.redisBin(cfg)), exeName("redis-cli"))
-	if !exists(cli) {
-		return errors.New("redis-cli not found")
+	c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", cfg.Redis.Port), 2*time.Second)
+	if err != nil {
+		return err
 	}
-	return hiddenCommand(cli, "-p", fmt.Sprint(cfg.Redis.Port), "shutdown").Run()
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+	if _, err := io.WriteString(c, "SHUTDOWN\r\n"); err != nil {
+		return err
+	}
+	// Redis saves its data and closes the connection; it answers only to refuse.
+	if line, _ := bufio.NewReader(c).ReadString('\n'); line != "" {
+		return errors.New("redis: " + strings.TrimSpace(line))
+	}
+	return nil
 }
 
 // discoverServices registers Mailpit/Redis/Node found in bin/ (or on PATH off Windows).

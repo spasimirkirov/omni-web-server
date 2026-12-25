@@ -89,6 +89,8 @@ func (a *App) renderMyIni(cfg *Config) string {
 	// Also listen on ::1, otherwise DB_HOST=localhost tries ::1 first and Windows
 	// spends ~2 s retrying the refused connection before falling back to IPv4.
 	w("bind-address = %s", loopbackAddrs(","))
+	// The X Protocol (port 33060) otherwise listens on every network; loose: MariaDB has none.
+	w("loose-mysqlx-bind-address = %s", loopbackAddrs(","))
 	if runtime.GOOS != "windows" {
 		w("socket = \"%s\"", sock)
 		w("pid-file = \"%s\"", slash(a.path("tmp", "mysqld.pid")))
@@ -186,6 +188,11 @@ func (a *App) mysqlClientArgs(cfg *Config) []string {
 }
 
 func (a *App) mysqlShutdown(cfg *Config) error {
+	// Needs no password and no other program (Windows may refuse to start one
+	// while it shuts down).
+	if signalMySQLStop(a.mysql.PID()) {
+		return nil
+	}
 	tool := a.mysqlTool(cfg, "mysqladmin", "mariadb-admin")
 	if tool == "" {
 		return fmt.Errorf("mysqladmin not found")

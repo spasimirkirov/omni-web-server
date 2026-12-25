@@ -525,12 +525,20 @@ func (a *App) installApache(t *Task, customURL string) error {
 
 // ---- MySQL / MariaDB ----
 
-const fallbackMySQL = "8.4.6"
+const fallbackMySQL = "8.4.13"
 
 var mysqlZipRe = regexp.MustCompile(`mysql-(8\.4\.\d+)-winx64\.zip`)
 
+// latestMySQLVersion asks endoflife.date and mysql.com, whose pages do not
+// always answer programs.
 func latestMySQLVersion() string {
 	best := ""
+	if body, err := fetchText("https://endoflife.date/api/mysql/8.4.json"); err == nil {
+		var c struct{ Latest string }
+		if json.Unmarshal([]byte(body), &c) == nil && strings.HasPrefix(c.Latest, "8.4.") {
+			best = c.Latest
+		}
+	}
 	for _, page := range []string{"https://dev.mysql.com/downloads/mysql/8.4.html", "https://dev.mysql.com/downloads/mysql/"} {
 		body, err := fetchText(page)
 		if err != nil {
@@ -624,13 +632,19 @@ func (a *App) installMySQL(t *Task, flavor, customURL string) error {
 	default:
 		flavor = "mysql"
 		t.Set("Looking up MySQL releases", -1)
-		version := latestMySQLVersion()
+		versions := []string{latestMySQLVersion()}
+		if versions[0] != fallbackMySQL {
+			versions = append(versions, fallbackMySQL)
+		}
 		err = errors.New("no download URL worked")
-		for _, u := range mysqlURLs(version) {
-			if dir, err = a.installZip(t, u, "", "", "mysql", "mysql-"+version, marker); err == nil {
-				break
+	download:
+		for _, version := range versions {
+			for _, u := range mysqlURLs(version) {
+				if dir, err = a.installZip(t, u, "", "", "mysql", "mysql-"+version, marker); err == nil {
+					break download
+				}
+				a.log.Printf("mysql download %s: %v", u, err)
 			}
-			a.log.Printf("mysql download %s: %v", u, err)
 		}
 	}
 	if err != nil {

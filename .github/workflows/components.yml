@@ -1,0 +1,30 @@
+# Installs the current Apache, PHP, MySQL, Redis and Mailpit from their
+# publishers and uses them. Weekly, because those downloads change without us.
+name: Components
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  components:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: stable
+          check-latest: true
+
+      - name: Install, serve a site, quit, shut Windows down
+        shell: pwsh
+        run: |
+          go build -o ows.exe .
+          ./scripts/test-components.ps1 -Ows ows.exe -Root "$env:RUNNER_TEMP\omni"

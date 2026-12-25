@@ -26,6 +26,7 @@ SetCompressor /SOLID lzma
 ; names before the omni -> ows rename, removed on upgrade
 !define OLDEXE    "omni.exe"
 !define OLDEXEW   "omniw.exe"
+!searchparse "${VERSION}" "" VERSIONMAJOR "." VERSIONMINOR "."
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPKEY}"
 
 Name "${APPNAME}"
@@ -266,6 +267,8 @@ Section "!Omni Web Server" SecCore
   WriteRegStr HKLM "${UNINSTKEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKLM "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
   WriteRegStr HKLM "${UNINSTKEY}" "URLInfoAbout" "https://github.com/spasimirkirov/omni-web-server"
+  WriteRegDWORD HKLM "${UNINSTKEY}" "VersionMajor" ${VERSIONMAJOR}
+  WriteRegDWORD HKLM "${UNINSTKEY}" "VersionMinor" ${VERSIONMINOR}
   WriteRegDWORD HKLM "${UNINSTKEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINSTKEY}" "NoRepair" 1
   ; Size of the installed program only (KB). Never measure $INSTDIR: it can hold
