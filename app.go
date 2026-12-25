@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const appVersion = "1.6.0"
+const appVersion = "1.6.1"
 
 type App struct {
 	root string

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds dist/OmniWebServer (ows.exe and the desktop window) and the Windows installer.
-# Needs Go 1.22+, Rust with the Visual Studio C++ build tools (https://rustup.rs) and NSIS 3 (makensis; on Debian/Ubuntu: apt install nsis).
+# Needs Go 1.26+, Rust with the Visual Studio C++ build tools (https://rustup.rs) and NSIS 3 (makensis; on Debian/Ubuntu: apt install nsis).
 # On Windows run it from Git Bash (bash build.sh) or double-click build.cmd.
 set -eu
 cd "$(dirname "$0")"
