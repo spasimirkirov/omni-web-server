@@ -93,7 +93,7 @@ try {
     Invoke-RestMethod "$($c.base)/api/update/install" -Method Post -Headers $h | Out-Null
     WaitFor 'the programs were replaced' { (Get-FileHash $ows -ErrorAction SilentlyContinue).Hash -eq $released -and (Get-FileHash "$dir\owsw.exe" -ErrorAction SilentlyContinue).Hash -ne $null }
     WaitFor 'the server runs again' { Running }
-    WaitFor 'a new window is open' { $w = Get-Process OmniDesktop -ErrorAction SilentlyContinue; $w -and $w.Id -ne $before -and $w.MainWindowTitle }
+    WaitFor 'a new window is open' { $w = Get-Process OmniDesktop -ErrorAction SilentlyContinue; $w -and $w.Id -ne $before -and $w.MainWindowTitle -eq 'Omni Web Server' }
     Check 'the settings are unchanged' ((Get-Content "$dir\omni.json" -Raw) -eq $settings)
     Check 'no desktop shortcut came back' (-not (Test-Path $desktop))
     Stop-Process $web.Id
