@@ -3,6 +3,18 @@
 What changed for users in each version. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.8.0
+
+### Added
+
+- **Update now:** when a new version is out, one button downloads it, checks it,
+  installs it and opens Omni Web Server again. Settings, projects and databases
+  stay. It works from this version on; to get here, run the installer once more.
+
+### Fixed
+
+- The installer waits for a large database to close instead of a fixed 2.5 seconds.
+
 ## 1.7.0
 
 ### Added

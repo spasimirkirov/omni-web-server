@@ -87,6 +87,8 @@ func runCLI(root string, args []string) int {
 		err = cmdServe(root, !hasFlag(rest, "--no-browser"))
 	case "hosts-apply": // internal: invoked elevated to replace the hosts file
 		err = cmdHostsApply(rest)
+	case "run-setup": // internal: starts the installer of an update
+		err = cmdRunSetup(root, rest)
 	case "connect": // internal: used by the desktop window
 		err = cmdConnect(root, rest)
 	case "init":
@@ -123,7 +125,7 @@ func runCLI(root string, args []string) int {
 		// A message box only when nobody can read the line above: not in Git Bash or
 		// a script, and not for helpers that another program waits for.
 		_, noStderr := os.Stderr.Stat()
-		if !hasConsole() && noStderr != nil && cmd != "hosts-apply" && cmd != "connect" {
+		if !hasConsole() && noStderr != nil && cmd != "hosts-apply" && cmd != "connect" && cmd != "run-setup" {
 			showError(err.Error())
 		}
 		return 1

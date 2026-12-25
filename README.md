@@ -72,7 +72,7 @@ tray. A single `ows.exe` manages everything, and an installer sets it up.
 | **Desktop window** | Search projects and logs (Ctrl+F), right-click a project for its menu, drop a folder on the window to add it as a site, pick folders with the Windows dialog, switch tabs with Ctrl+1 to Ctrl+7. Windows notifications tell you when a long install finishes or a service goes down, also while the window is closed. |
 | **Tray icon** | Right-click the icon next to the clock to open the window, start, stop or restart services, open the projects or logs folder, or quit. Double-click opens the window. |
 | **Report a problem** | In the window, next to a failed task and in the tray menu: opens the bug form on GitHub with your versions filled in. You can add the log, with your user name and password hidden. Nothing is sent until you submit it. |
-| **Update check** | Once a day it asks GitHub for a newer version and shows a banner in the dashboard and an entry in the tray menu. You download and run the new installer yourself; settings and data are kept. Turn it off under **Settings → Updates**. |
+| **Update check** | Once a day it asks GitHub for a newer version and shows a banner in the dashboard and an entry in the tray menu. **Update now** downloads it from GitHub, checks it and installs it; settings and data are kept (the portable zip gets a link instead). Turn it off under **Settings → Updates**. |
 | **Tidy** | It manages the hosts file for you and restarts services that crash. Nothing keeps running after you quit. Uninstalling undoes every system change. |
 
 ## Install
@@ -437,7 +437,7 @@ the window and uninstalls it (`scripts/test-installer.ps1`).
 
 ```sh
 go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon logo.png --manifest cli \
-  --product-name "Omni Web Server" --product-version 1.7.0 --file-version 1.7.0.0 \
+  --product-name "Omni Web Server" --product-version 1.8.0 --file-version 1.8.0.0 \
   --file-description "Omni Web Server - Apache, PHP, MySQL for Windows" \
   --copyright "Omni Web Server" --original-filename ows.exe
 ```

@@ -3,9 +3,12 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +27,7 @@ const (
 	detachedProcess        = 0x00000008
 	jobObjectExtendedLimit = 9
 	jobKillOnClose         = 0x00002000
+	jobBreakawayOK         = 0x00000800
 )
 
 func exeName(n string) string { return n + ".exe" }
@@ -104,6 +108,55 @@ func singleInstance() bool {
 	}
 }
 
+// runSetup starts the installer of an update. It must outlive this server, so
+// it cannot be a child in the job object: a short-lived helper outside of it
+// ("ows run-setup") starts it.
+func (a *App) runSetup(file, sum string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	const createBreakawayFromJob = 0x01000000
+	cmd := exec.Command(exe, "--root", a.root, "run-setup", file, sum)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow | createBreakawayFromJob}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("the update was not installed: %s", strings.TrimPrefix(strings.TrimSpace(string(out)+" "+err.Error()), "error: "))
+	}
+	return nil
+}
+
+func cmdRunSetup(root string, args []string) error {
+	if len(args) != 2 {
+		return errors.New("usage: run-setup <file> <sha256>")
+	}
+	// Nobody can replace the file between this check and its start: others may only read it.
+	name, err := syscall.UTF16PtrFromString(args[0])
+	if err != nil {
+		return err
+	}
+	h, err := syscall.CreateFile(name, syscall.GENERIC_READ, syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(h), args[0])
+	defer f.Close()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil {
+		return err
+	}
+	if !strings.EqualFold(hex.EncodeToString(sum.Sum(nil)), args[1]) {
+		return errors.New("the installer was changed after the download")
+	}
+	setup := []string{"/S", "/UPDATE"}
+	if isAdmin() {
+		setup = append(setup, "/ELEVATED") // start the server as administrator again
+	}
+	window, _, _ := user32.NewProc("GetForegroundWindow").Call()
+	// /D has to be last and unquoted, so it is not an argument like the others.
+	return startElevatedLine(args[0], strings.Join(setup, " ")+" /D="+root, window)
+}
+
 // systemVersion is for problem reports: "Windows 11 (build 26300)".
 func systemVersion() string {
 	var v struct {
@@ -150,7 +203,7 @@ func initProcessGroup() {
 		return
 	}
 	var info jobExtendedLimit
-	info.Basic.LimitFlags = jobKillOnClose
+	info.Basic.LimitFlags = jobKillOnClose | jobBreakawayOK // runSetup
 	r, _, _ := procSetInformationJob.Call(h, jobObjectExtendedLimit, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info))
 	if r == 0 {
 		return
