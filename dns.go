@@ -273,7 +273,7 @@ func (a *App) syncDNS(cfg *Config, force bool) []string {
 		cur := currentResolverRule()
 		a.resolverState = &cur
 	}
-	if resolverKind() != "manual" && *a.resolverState != desired {
+	if !devCopy && resolverKind() != "manual" && *a.resolverState != desired {
 		if !force && a.resolverDeclined == desired {
 			warnings = append(warnings, "Wildcard DNS: the resolver rule needs administrator rights (use \"Apply DNS rule\" in Settings or run Omni Web Server as administrator)")
 		} else if err := applyResolverRule(desired, cfg.DNSPort); err != nil {

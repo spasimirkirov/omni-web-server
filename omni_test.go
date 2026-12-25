@@ -427,6 +427,9 @@ func TestShimsAndPendingOrder(t *testing.T) {
 }
 
 func TestRedisPathMSYS(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows paths")
+	}
 	root := t.TempDir()
 	bin := filepath.Join(root, "bin", "redis", "redis-8")
 	os.MkdirAll(bin, 0o755)

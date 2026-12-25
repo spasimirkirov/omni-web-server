@@ -112,6 +112,7 @@ type TaskManager struct {
 	mu    sync.Mutex
 	next  int
 	tasks map[int]*Task
+	onEnd func(TaskView) // optional, called when a task has finished
 }
 
 func NewTaskManager() *TaskManager { return &TaskManager{tasks: map[int]*Task{}} }
@@ -148,6 +149,9 @@ func (m *TaskManager) Run(title string, fn func(t *Task) error) *Task {
 			t.Status, t.Progress = "done", 1
 		}
 		t.mu.Unlock()
+		if m.onEnd != nil {
+			m.onEnd(t.View())
+		}
 	}()
 	return t
 }

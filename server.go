@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-//go:embed web/index.html web/favicon.ico web/favicon-48x48.png web/apple-touch-icon.png
+//go:embed web/index.html web/app.css web/app.js web/favicon.ico web/favicon-48x48.png web/apple-touch-icon.png
 var webFS embed.FS
 
 type ServiceView struct {
@@ -114,6 +114,7 @@ type SettingsView struct {
 	HTTPSPort     int    `json:"https_port"`
 	Autostart     bool   `json:"autostart"`
 	OpenBrowser   bool   `json:"open_browser"`
+	RunAsAdmin    bool   `json:"run_as_admin"`
 	DefaultPHP    string `json:"default_php"`
 	MySQLFlavor   string `json:"mysql_flavor"`
 	HasRootPass   bool   `json:"has_root_password"`
@@ -197,7 +198,7 @@ func (a *App) State() StateView {
 			DashboardPort: cfg.DashboardPort, HTTPPort: cfg.HTTPPort, MySQLPort: cfg.MySQL.Port,
 			TLD: cfg.TLD, WWWDir: a.abs(cfg.WWWDir), AutoVhost: cfg.AutoVhost, ManageHosts: cfg.ManageHosts,
 			WildcardDNS: cfg.WildcardDNS, AddToPath: cfg.AddToPath, DNSPort: cfg.DNSPort, SSL: cfg.SSL, HTTPSPort: cfg.HTTPSPort,
-			Autostart: cfg.Autostart, OpenBrowser: cfg.OpenBrowser, DefaultPHP: cfg.DefaultPHP,
+			Autostart: cfg.Autostart, OpenBrowser: cfg.OpenBrowser, RunAsAdmin: cfg.RunAsAdmin, DefaultPHP: cfg.DefaultPHP,
 			MySQLFlavor: cfg.MySQL.Flavor, HasRootPass: cfg.MySQL.RootPassword != "",
 			Tuning: a.tuningView(cfg),
 		},
@@ -354,9 +355,8 @@ func decode(r *http.Request, v any) error {
 }
 
 // guard blocks cross-site requests and DNS rebinding: the Host header must be
-// local, and state-changing requests need a custom header browsers will not
-// send cross-origin without a (refused) CORS preflight.
-func guard(port int, next http.Handler) http.Handler {
+// local, and everything except the static pages needs the key (see connect.go).
+func guard(port int, token string, next http.Handler) http.Handler {
 	allowed := map[string]bool{}
 	for _, h := range []string{"localhost", "127.0.0.1", "[::1]"} {
 		allowed[fmt.Sprintf("%s:%d", h, port)] = true
@@ -366,8 +366,9 @@ func guard(port int, next http.Handler) http.Handler {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-Omni") != "1" {
-			http.Error(w, "missing X-Omni header", http.StatusForbidden)
+		page := r.Method == http.MethodGet && !strings.HasPrefix(r.URL.Path, "/api/")
+		if !page && !validToken(r, token) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing or old key: open Omni Web Server again from the tray icon or with `ows open`"})
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -377,19 +378,28 @@ func guard(port int, next http.Handler) http.Handler {
 func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		if desktopExe() != "" {
+			http.Error(w, "Omni Web Server has its own window: open it from the Start menu, the tray icon or with `ows open`.", http.StatusNotFound)
+			return
+		}
 		b, _ := webFS.ReadFile("web/index.html")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(b)
 	})
-	for _, f := range []string{"favicon.ico", "favicon-48x48.png", "apple-touch-icon.png"} {
+	for _, f := range []string{"app.css", "app.js", "favicon.ico", "favicon-48x48.png", "apple-touch-icon.png"} {
 		f := f
+		cache := "max-age=86400"
+		if strings.HasPrefix(f, "app.") {
+			cache = "no-store"
+		}
 		mux.HandleFunc("GET /"+f, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := webFS.ReadFile("web/" + f)
-			w.Header().Set("Cache-Control", "max-age=86400")
+			w.Header().Set("Cache-Control", cache)
 			http.ServeContent(w, r, f, time.Time{}, bytes.NewReader(b))
 		})
 	}
+	mux.HandleFunc("GET /api/ping", handle(func(r *http.Request) (any, error) { return nil, nil }))
 	mux.HandleFunc("GET /api/state", handle(func(r *http.Request) (any, error) { return a.State(), nil }))
 
 	mux.HandleFunc("POST /api/services/{name}/{action}", handle(func(r *http.Request) (any, error) {
@@ -443,6 +453,66 @@ func (a *App) routes() http.Handler {
 		done, err := a.fixEnvURLs(body.Names)
 		return map[string]any{"fixed": done}, err
 	}))
+	// WordPress settings (see wordpress.go)
+	mux.HandleFunc("GET /api/sites/{name}/wordpress", handle(func(r *http.Request) (any, error) {
+		return a.wordpressView(r.PathValue("name"))
+	}))
+	mux.HandleFunc("POST /api/sites/{name}/wordpress/config", handle(func(r *http.Request) (any, error) {
+		var body struct {
+			Values map[string]string `json:"values"`
+		}
+		if err := decode(r, &body); err != nil {
+			return nil, err
+		}
+		return nil, a.wpSetConfig(r.PathValue("name"), body.Values)
+	}))
+	mux.HandleFunc("POST /api/sites/{name}/wordpress/options", handle(func(r *http.Request) (any, error) {
+		var body map[string]any
+		if err := decode(r, &body); err != nil {
+			return nil, err
+		}
+		return nil, a.wpSetOptions(r.PathValue("name"), body)
+	}))
+	mux.HandleFunc("POST /api/sites/{name}/wordpress/password", handle(func(r *http.Request) (any, error) {
+		var body struct{ User, Password string }
+		if err := decode(r, &body); err != nil {
+			return nil, err
+		}
+		return nil, a.wpSetPassword(r.PathValue("name"), body.User, body.Password)
+	}))
+	mux.HandleFunc("POST /api/sites/{name}/wordpress/flush", handle(func(r *http.Request) (any, error) {
+		n, err := a.wpFlush(r.PathValue("name"))
+		return map[string]int{"transients": n}, err
+	}))
+	mux.HandleFunc("POST /api/sites/{name}/wordpress/url", handle(func(r *http.Request) (any, error) {
+		var body struct{ From string }
+		_ = decode(r, &body)
+		t, err := a.startWPFixURL(r.PathValue("name"), body.From)
+		if err != nil {
+			return nil, err
+		}
+		return t.View(), nil
+	}))
+	mux.HandleFunc("POST /api/wpcli/install", handle(func(r *http.Request) (any, error) {
+		const title = "Install WP-CLI"
+		if a.tasks.Busy(title) {
+			return nil, badRequest("already running")
+		}
+		return a.tasks.Run(title, a.installWPCLI).View(), nil
+	}))
+	mux.HandleFunc("GET /api/autorun", handle(func(r *http.Request) (any, error) { return a.autorunView(), nil }))
+	mux.HandleFunc("POST /api/autorun", handle(func(r *http.Request) (any, error) {
+		var body struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := decode(r, &body); err != nil {
+			return nil, err
+		}
+		if err := a.setAutorun(body.Enabled); err != nil {
+			return nil, err
+		}
+		return a.autorunView(), nil
+	}))
 	mux.HandleFunc("POST /api/sites/{name}/open", handle(func(r *http.Request) (any, error) {
 		var body struct{ What string }
 		_ = decode(r, &body)
@@ -472,6 +542,9 @@ func (a *App) routes() http.Handler {
 		var body struct{ Path string }
 		if err := decode(r, &body); err != nil {
 			return nil, err
+		}
+		if !confirmElevated("Add this PHP? Its programs will run with administrator rights, because Omni Web Server does.\n\n" + body.Path) {
+			return nil, badRequest("cancelled")
 		}
 		return nil, a.addPHPFolder(body.Path)
 	}))
@@ -522,6 +595,9 @@ func (a *App) routes() http.Handler {
 		}
 		if err := decode(r, &body); err != nil {
 			return nil, err
+		}
+		if body.URL != "" && !confirmElevated("Download and install "+body.Component+" from this address? Its programs will run with administrator rights, because Omni Web Server does.\n\n"+body.URL) {
+			return nil, badRequest("cancelled")
 		}
 		t, err := a.startInstall(body.Component, body.Version, body.URL)
 		if err != nil {
@@ -696,7 +772,7 @@ func (a *App) routes() http.Handler {
 		go func() { time.Sleep(200 * time.Millisecond); a.Shutdown() }()
 		return nil, nil
 	}))
-	return guard(a.config().DashboardPort, mux)
+	return guard(a.conn.Port, a.conn.Token, mux)
 }
 
 func (a *App) serviceAction(name, action string) error {
@@ -1037,6 +1113,8 @@ func (a *App) updateSettings(body map[string]json.RawMessage) error {
 				if err = json.Unmarshal(raw, &on); err == nil {
 					c.SkipUpdateCheck = !on
 				}
+			case "run_as_admin":
+				err = json.Unmarshal(raw, &c.RunAsAdmin)
 			case "open_browser":
 				err = json.Unmarshal(raw, &c.OpenBrowser)
 			case "tld":
@@ -1150,6 +1228,15 @@ func (a *App) Serve(openBrowser bool) error {
 	if err != nil {
 		return fmt.Errorf("dashboard port %d is in use (is Omni Web Server already running?): %v", cfg.DashboardPort, err)
 	}
+	token, err := newToken()
+	if err != nil {
+		return err
+	}
+	a.conn = connection{Port: cfg.DashboardPort, Token: token}
+	if err := writeConnection(a.root, a.conn); err != nil {
+		return fmt.Errorf("cannot save the key of the dashboard: %v", err)
+	}
+	defer removeConnection(a.root, token)
 	srv := &http.Server{Handler: a.routes(), ReadHeaderTimeout: 10 * time.Second}
 	url := fmt.Sprintf("http://localhost:%d/", cfg.DashboardPort)
 	a.log.Printf("Omni Web Server %s dashboard at %s (root %s)", appVersion, url, a.root)
@@ -1170,7 +1257,7 @@ func (a *App) Serve(openBrowser bool) error {
 		}
 	}()
 	if openBrowser && cfg.OpenBrowser {
-		go func() { time.Sleep(500 * time.Millisecond); _ = openURL(url) }()
+		go func() { time.Sleep(500 * time.Millisecond); _ = openDashboard(a.conn) }()
 	}
 	go func() {
 		<-a.quit

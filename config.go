@@ -35,6 +35,8 @@ type Config struct {
 	// Autostart starts Apache/PHP/MySQL when the dashboard starts.
 	Autostart   bool `json:"autostart"`
 	OpenBrowser bool `json:"open_browser"`
+	// RunAsAdmin starts the server elevated from the desktop window (one UAC prompt).
+	RunAsAdmin bool `json:"run_as_admin,omitempty"`
 	// SkipUpdateCheck turns off the daily check for a newer release.
 	SkipUpdateCheck bool `json:"skip_update_check,omitempty"`
 	// AddToPath puts bin/shims (php, composer, node, mysql, ...) on the user PATH.

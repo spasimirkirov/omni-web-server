@@ -9,7 +9,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -28,7 +27,7 @@ Usage: ows.exe [command]
   restart [apache|mysql]         restart services
   quit                           stop services and close Omni Web Server
   status                         show services and sites
-  open                           open the dashboard in the browser
+  open                           open the window (or the dashboard in the browser)
 
   new <name> --git <url> [--branch x] [--depth 1] [--php 8.3] [--composer] [--env] [--npm] [--db [--db-name n]]
                                  clone a Git repository into a new project (nothing runs unless asked)
@@ -64,10 +63,11 @@ Usage: ows.exe [command]
   node [default <ver>]           bundled Node.js from older versions: list / choose the default
   share <site> [off]             public https URL for a site (Cloudflare quick tunnel)
 
-  init [--www <folder>] [--install apache,php,mysql,...] [--path on|off]
+  init [--www <folder>] [--install apache,php,mysql,...] [--path on|off] [--admin on|off]
                                  prepare settings without starting (used by the installer);
                                  --install queues downloads for the first start,
-                                 --path puts php, composer, mysql and ows on the user PATH
+                                 --path puts php, composer, mysql and ows on the user PATH,
+                                 --admin starts the server as administrator from the window
   cleanup                        remove hosts entries, DNS rule, PATH entry and registry key
   db                             list databases
   db create|drop <name>          create or drop a database
@@ -86,6 +86,8 @@ func runCLI(root string, args []string) int {
 		err = cmdServe(root, !hasFlag(rest, "--no-browser"))
 	case "hosts-apply": // internal: invoked elevated to replace the hosts file
 		err = cmdHostsApply(rest)
+	case "connect": // internal: used by the desktop window
+		err = cmdConnect(root, rest)
 	case "init":
 		err = cmdInit(root, rest)
 	case "cleanup":
@@ -117,7 +119,10 @@ func runCLI(root string, args []string) int {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
-		if !hasConsole() {
+		// A message box only when nobody can read the line above: not in Git Bash or
+		// a script, and not for helpers that another program waits for.
+		_, noStderr := os.Stderr.Stat()
+		if !hasConsole() && noStderr != nil && cmd != "hosts-apply" && cmd != "connect" {
 			showError(err.Error())
 		}
 		return 1
@@ -137,15 +142,14 @@ func hasFlag(args []string, f string) bool {
 func cmdServe(root string, browser bool) error {
 	// Already running (e.g. the shortcut clicked again): just show the dashboard.
 	if c, err := newClient(root); err == nil && c.running() {
-		cfg, _, _ := loadConfig(root)
-		url := fmt.Sprintf("http://localhost:%d/", cfg.DashboardPort)
-		fmt.Println("Omni Web Server is already running:", url)
+		fmt.Println("Omni Web Server is already running")
 		if browser {
-			return openURL(url)
+			conn, _ := readConnection(root)
+			return openDashboard(conn)
 		}
 		return nil
 	}
-	if !singleInstance() {
+	if !devCopy && !singleInstance() {
 		return errors.New("Omni Web Server is already running from another folder. Quit it first (tray icon → Quit Omni Web Server)")
 	}
 	initProcessGroup()
@@ -159,14 +163,14 @@ func cmdServe(root string, browser bool) error {
 		<-sig
 		app.Shutdown()
 	}()
-	fmt.Printf("Omni Web Server %s - dashboard: http://localhost:%d/  (Ctrl+C to stop)\n", appVersion, app.config().DashboardPort)
+	fmt.Printf("Omni Web Server %s is running (Ctrl+C to stop; `ows open` shows the window)\n", appVersion)
 	return app.Serve(browser)
 }
 
 // cmdInit prepares the folder (settings, www) without starting services. The
 // installer runs it with the www folder the user picked.
 func cmdInit(root string, args []string) error {
-	www, install, path := "", "", ""
+	www, install, path, admin := "", "", "", ""
 	for i := 0; i+1 < len(args); i++ {
 		switch args[i] {
 		case "--www":
@@ -175,7 +179,12 @@ func cmdInit(root string, args []string) error {
 			install = args[i+1]
 		case "--path":
 			path = args[i+1]
+		case "--admin":
+			admin = args[i+1]
 		}
+	}
+	if admin != "" && admin != "on" && admin != "off" {
+		return errors.New("usage: ows init --admin on|off")
 	}
 	if path != "" && path != "on" && path != "off" {
 		return errors.New("usage: ows init --path on|off")
@@ -186,6 +195,9 @@ func cmdInit(root string, args []string) error {
 	}
 	if path != "" {
 		app.cfg.AddToPath = path == "on"
+	}
+	if admin != "" {
+		app.cfg.RunAsAdmin = admin == "on"
 	}
 	for _, item := range strings.Split(install, ",") {
 		if item = strings.TrimSpace(item); item != "" && !contains(app.cfg.PendingInstalls, item) && !app.alreadyInstalled(app.cfg, item) {
@@ -234,8 +246,9 @@ func cmdHostsApply(args []string) error {
 }
 
 type client struct {
-	root string
-	base string
+	root  string
+	base  string
+	token string
 }
 
 func newClient(root string) (*client, error) {
@@ -243,7 +256,11 @@ func newClient(root string) (*client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &client{root: root, base: fmt.Sprintf("http://127.0.0.1:%d", cfg.DashboardPort)}, nil
+	conn, ok := readConnection(root)
+	if !ok {
+		conn.Port = cfg.DashboardPort
+	}
+	return &client{root: root, base: fmt.Sprintf("http://127.0.0.1:%d", conn.Port), token: conn.Token}, nil
 }
 
 var errNotRunning = errors.New("Omni Web Server is not running: start it with `ows.exe start` or the shortcut")
@@ -256,7 +273,7 @@ func (c *client) call(method, path string, body, out any) error {
 	}
 	req, _ := http.NewRequest(method, c.base+path, rd)
 	req.Host = strings.Replace(strings.TrimPrefix(c.base, "http://"), "127.0.0.1", "localhost", 1)
-	req.Header.Set("X-Omni", "1")
+	req.Header.Set(tokenHeader, c.token)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
 	if err != nil {
@@ -277,7 +294,7 @@ func (c *client) call(method, path string, body, out any) error {
 	return nil
 }
 
-func (c *client) running() bool { return c.call("GET", "/api/state", nil, nil) == nil }
+func (c *client) running() bool { return c.call("GET", "/api/ping", nil, nil) == nil }
 
 func (c *client) state() (*StateView, error) {
 	var st StateView
@@ -295,21 +312,14 @@ func (c *client) run(cmd string, args []string) error {
 	switch cmd {
 	case "start":
 		if !c.running() {
-			exe, err := os.Executable()
+			if err := startBackground(c.root, false, 0); err != nil {
+				return err
+			}
+			started, err := waitForServer(c.root, 30*time.Second)
 			if err != nil {
 				return err
 			}
-			p := exec.Command(exe, "--root", c.root, "serve", "--no-browser")
-			detach(p)
-			if err := p.Start(); err != nil {
-				return err
-			}
-			for i := 0; i < 100 && !c.running(); i++ {
-				time.Sleep(100 * time.Millisecond)
-			}
-			if !c.running() {
-				return errors.New("Omni Web Server did not start; see logs/omni.log")
-			}
+			c = started
 			fmt.Println("Omni Web Server started in the background")
 		}
 		if err := c.call("POST", "/api/services/all/start", nil, nil); err != nil {
@@ -332,7 +342,11 @@ func (c *client) run(cmd string, args []string) error {
 	case "status":
 		return c.printStatus()
 	case "open":
-		return openURL(strings.Replace(c.base, "127.0.0.1", "localhost", 1) + "/")
+		if !c.running() && desktopExe() == "" {
+			return errNotRunning
+		}
+		conn, _ := readConnection(c.root)
+		return openDashboard(conn)
 	case "new":
 		return c.newProject(args)
 	case "sites":

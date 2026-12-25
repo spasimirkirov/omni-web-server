@@ -272,6 +272,8 @@ func (a *App) cloneProject(t *Task, p newProject, stage, dir string, createdDB *
 			kind := "php"
 			if has("artisan") {
 				kind = "laravel"
+			} else if has("wp-load.php") || has("wp-config-sample.php") {
+				kind = "wordpress"
 			}
 			if err := a.ensureProjectExtensions(t, p.PHP, kind); err != nil {
 				return err

@@ -336,7 +336,7 @@ func showTrayMenu(hwnd uintptr) {
 
 	menu, _, _ := procCreatePopupMenu.Call()
 	defer procDestroyMenu.Call(menu)
-	add(menu, "Open dashboard", func() { a.openDashboard() })
+	add(menu, "Open Omni Web Server", func() { a.openDashboard() })
 	procSetMenuDefaultItem.Call(menu, 100, 0)
 	if u := a.updateView(); u.Available {
 		add(menu, "Download version "+u.Version+"…", func() { _ = openURL(u.URL) })
@@ -374,7 +374,9 @@ func showTrayMenu(hwnd uintptr) {
 }
 
 func (a *App) openDashboard() {
-	_ = openURL(fmt.Sprintf("http://localhost:%d/", a.config().DashboardPort))
+	if err := openDashboard(a.conn); err != nil {
+		a.log.Printf("open dashboard: %v", err)
+	}
 }
 
 // trayTooltip lists the service states, e.g. "Omni Web Server\nApache + PHP: running".

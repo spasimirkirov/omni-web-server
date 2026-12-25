@@ -23,3 +23,7 @@ desktop.ini
 
 # No JavaScript packages here; stray lock files from tools
 package-lock.json
+
+# Desktop window (Rust)
+desktop/target/
+desktop/gen/

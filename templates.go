@@ -1015,6 +1015,10 @@ func (a *App) writeWPConfig(p newProject, dir string) error {
 		_, _ = rand.Read(buf)
 		return fmt.Sprintf("define( '%s', '%s' );", key, hex.EncodeToString(buf))
 	})
+	// Plugins check this to switch off payments, outgoing e-mail to customers and the like.
+	if withEnv, err := setWPConstant(s, "WP_ENVIRONMENT_TYPE", "'local'"); err == nil {
+		s = withEnv
+	}
 	return writeNewFile(filepath.Join(dir, "wp-config.php"), s)
 }
 
