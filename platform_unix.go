@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -159,6 +160,8 @@ func (a *App) trayBalloon(title, text string, isError bool) {}
 
 // singleInstance is Windows-only; elsewhere the dashboard port check is enough.
 func singleInstance() bool { return true }
+
+func systemVersion() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
 // signalMySQLStop exists on Windows only; mysqladmin does it here.
 func signalMySQLStop(pid int) bool { return false }

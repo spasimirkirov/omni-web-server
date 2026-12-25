@@ -104,6 +104,22 @@ func singleInstance() bool {
 	}
 }
 
+// systemVersion is for problem reports: "Windows 11 (build 26300)".
+func systemVersion() string {
+	var v struct {
+		size, major, minor, build, platform uint32
+		csd                                 [128]uint16
+	}
+	v.size = uint32(unsafe.Sizeof(v))
+	// Not GetVersionEx, which answers with the version in the program's manifest.
+	syscall.NewLazyDLL("ntdll.dll").NewProc("RtlGetVersion").Call(uintptr(unsafe.Pointer(&v)))
+	name := fmt.Sprint(v.major)
+	if v.major == 10 && v.build >= 22000 {
+		name = "11"
+	}
+	return fmt.Sprintf("Windows %s (build %d)", name, v.build)
+}
+
 // signalMySQLStop asks a server started by us for a clean shutdown through the
 // event it creates for that (MySQL 8.4 and older ones or MariaDB name it differently).
 func signalMySQLStop(pid int) bool {

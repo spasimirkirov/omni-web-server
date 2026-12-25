@@ -376,6 +376,7 @@ func showTrayMenu(hwnd uintptr) {
 	add(menu, "Open projects folder", func() { _ = openFolder(a.abs(cfg.WWWDir)) })
 	add(menu, "Open logs folder", func() { _ = openFolder(a.path("logs")) })
 	sep(menu)
+	add(menu, "Report a problem…", a.openReport)
 	add(menu, "Quit Omni Web Server", func() { a.Shutdown() })
 
 	var pt struct{ X, Y int32 }

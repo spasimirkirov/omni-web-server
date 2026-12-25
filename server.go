@@ -688,6 +688,10 @@ func (a *App) routes() http.Handler {
 		return nil, a.update(func(c *Config) error { c.MySQL.RootPassword = body.Password; return nil })
 	}))
 
+	mux.HandleFunc("GET /api/report", handle(func(r *http.Request) (any, error) {
+		id, _ := strconv.Atoi(r.URL.Query().Get("task"))
+		return a.report(a.tasks.Get(id)), nil
+	}))
 	mux.HandleFunc("GET /api/logs", handle(func(r *http.Request) (any, error) {
 		entries, _ := os.ReadDir(a.path("logs"))
 		var names []string
@@ -1038,6 +1042,10 @@ func (a *App) removePHP(minor string) error {
 func (a *App) startInstall(component, version, u string) (*Task, error) {
 	if u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 		return nil, badRequest("URL must start with http:// or https://")
+	}
+	if u != "" && !contains([]string{"php", "apache", "mysql", "mariadb", "mailpit", "redis"}, component) {
+		// Never install something else than what was asked for.
+		return nil, badRequest("%s cannot be installed from a URL", component)
 	}
 	var title string
 	var fn func(t *Task) error
