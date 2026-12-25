@@ -6,7 +6,7 @@
 
 <p align="center">
   A local PHP development server for Windows: Apache, several PHP versions side by side, and MySQL or MariaDB.<br>
-  It has a web dashboard, automatic <code>*.test</code> sites and one-click HTTPS.
+  It has its own desktop window, automatic <code>*.test</code> sites and one-click HTTPS.
 </p>
 
 > [!NOTE]
@@ -16,6 +16,13 @@
 > [Claude Code](https://claude.com/claude-code), Anthropic's AI coding agent,
 > which writes the code. The project is also a test of how far that way of
 > working goes for a real developer tool.
+
+> [!IMPORTANT]
+> **A personal project.** Omni Web Server is built for my own daily work and
+> follows my own taste. It comes with no support, roadmap or promises. You are
+> free to fork it and change it however you like: that is what the
+> [MIT License](LICENSE) is for. Issues and pull requests are welcome, but I may
+> not act on them.
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-in%20development-orange" alt="Status: in development">
@@ -37,9 +44,9 @@
 [Importing existing projects](#importing-existing-projects) ·
 [Building from source](#building-from-source)
 
-You control everything from a dashboard at <http://localhost:8800> and from
-the tray icon next to the clock. A single `ows.exe` manages everything, and an
-installer sets it up.
+You control everything from a desktop window and from the tray icon next to the
+clock. Closing the window frees its memory; the server keeps running in the
+tray. A single `ows.exe` manages everything, and an installer sets it up.
 
 ## Features
 
@@ -57,7 +64,8 @@ installer sets it up.
 | **Wildcard DNS and HTTPS** | Subdomains such as `api.blog.test` work. One click gives you `https://` with a locally trusted CA. |
 | **Share a site** | One click gives a public `https://….trycloudflare.com` URL for webhooks or showing a client. |
 | **Developer apps** | Git, VS Code, PhpStorm, HeidiSQL, DBeaver, Windows Terminal, Docker Desktop and others install through winget. |
-| **Tray icon** | Right-click the icon next to the clock to open the dashboard, start, stop or restart services, open the projects or logs folder, or quit. Double-click opens the dashboard. |
+| **Desktop window** | Search projects and logs (Ctrl+F), right-click a project for its menu, drop a folder on the window to add it as a site, pick folders with the Windows dialog, switch tabs with Ctrl+1 to Ctrl+7. Windows notifications tell you when a long install finishes or a service goes down, also while the window is closed. |
+| **Tray icon** | Right-click the icon next to the clock to open the window, start, stop or restart services, open the projects or logs folder, or quit. Double-click opens the window. |
 | **Update check** | Once a day it asks GitHub for a newer version and shows a banner in the dashboard and an entry in the tray menu. You download and run the new installer yourself; settings and data are kept. Turn it off under **Settings → Updates**. |
 | **Tidy** | It manages the hosts file for you and restarts services that crash. Nothing keeps running after you quit. Uninstalling undoes every system change. |
 
@@ -90,15 +98,18 @@ installer sets it up.
 `php.ini` as the web server. An upgrade keeps your current choice, and you can
 change it later under **Settings**.
 
-**Run as administrator** is on by default. It makes the shortcuts start
-elevated, so changes to the hosts file and DNS need no UAC prompts.
+**Run as administrator** is on by default. The server then starts elevated, with
+one UAC prompt, so changes to the hosts file and DNS need no more prompts. The
+window itself never runs elevated. Change it later under **Settings → Startup**.
 **Start with Windows** adds a sign-in entry that starts Omni Web Server in the
 background.
 
 For a silent install, run
 `OmniWebServer-<version>-Setup.exe /S /WWW=D:\Projects /D=C:\OmniWebServer`
 (add `/NOPATH` before `/D` to leave PATH alone).
-There is also a **portable zip**: unzip it anywhere and run `ows.exe`.
+There is also a **portable zip**: unzip it anywhere and run `OmniDesktop.exe`.
+The window needs the Microsoft Edge WebView2 Runtime, which is part of Windows 11;
+the installer adds it where it is missing.
 
 When you uninstall, it stops everything and removes the hosts entries, the DNS
 rule, the PATH entry and the registry key. It then asks whether to also delete
@@ -247,8 +258,9 @@ ows.exe migrate laragon | xampp       import from Laragon/XAMPP (lists the steps
 
 ```text
 C:\OmniWebServer\
-  ows.exe                   dashboard, CLI and supervisor
-  owsw.exe                  the same without a console window (shortcuts, autostart)
+  OmniDesktop.exe           the window
+  ows.exe                   server, CLI and supervisor
+  owsw.exe                  the same without a console window (background, autostart)
   omni.json                 settings and per-project choices
   bin\apache\ bin\php\php-8.4.x\ bin\mysql\ bin\redis\ bin\mailpit\ bin\composer\
   bin\shims\                php, composer, mysql, redis-cli, ows ... (on PATH)
@@ -286,10 +298,18 @@ variable points to the install folder.
 - **A watcher** rescans `www` every 3 seconds. It rewrites the configuration
   only when something has changed, and restarts Apache only after
   `httpd -t` accepts the new configuration.
-- **The dashboard** listens only on `127.0.0.1`. It rejects requests with a
-  foreign `Host` header, to block DNS rebinding. It also rejects
-  state-changing requests that don't carry its own header, to block
-  cross-site requests.
+- **The window** (`OmniDesktop.exe`, built with [Tauri](https://tauri.app)) shows
+  the pages in `web/` and talks to `ows.exe` over HTTP on `127.0.0.1`.
+  - Every request needs a key that is new on each start and stored where only
+    your Windows account and administrators can read it. Other users, web pages
+    and programs that don't know where to look are refused. Programs running
+    under your own account can still read the key.
+  - When the server runs as administrator, adding a PHP folder or installing
+    from your own URL asks for confirmation in a window that programs without
+    administrator rights cannot click.
+  - Requests with a foreign `Host` header are rejected, to block DNS rebinding.
+  - Without `OmniDesktop.exe` (Linux, a build from source) `ows open` shows the
+    same pages in the browser.
 
 ## Performance for Laravel
 
@@ -371,25 +391,33 @@ affiliated with them and only reads their files to import your projects.
 
 ## Building from source
 
-You need Go 1.22 or newer, which needs only the standard library, and NSIS 3
-for the installer.
+You need Go 1.22 or newer (the server uses only the standard library), Rust for
+the window in `desktop/`, and NSIS 3 for the installer. Node.js is not needed.
 
 ```sh
 ./build.sh
 ```
 
-This runs the tests and builds `dist/OmniWebServer/ows.exe` and `owsw.exe`,
-the Setup.exe and a portable zip.
+This runs the tests and builds `ows.exe`, `owsw.exe` and `OmniDesktop.exe` in
+`dist/OmniWebServer`, the Setup.exe and a portable zip.
 
 On Windows:
 
-1. Install the tools with `winget install GoLang.Go` and
-   `winget install NSIS.NSIS`.
+1. Install the tools with `winget install GoLang.Go`,
+   `winget install Rustlang.Rustup` and `winget install NSIS.NSIS`. Rust also
+   needs the **Desktop development with C++** workload of the Visual Studio
+   Build Tools.
 2. Open a new terminal.
 3. Double-click `build.cmd`, which runs `build.sh` with Git Bash, or run
    `bash build.sh` from Git Bash.
 
-To publish a release, set `appVersion` in `app.go`, then push a matching tag:
+To try a build next to an installed copy, set `OMNI_DEV=1` and give it its own
+folder and ports: it then leaves the hosts file, DNS rule, PATH and registry
+alone. `OMNI_OWS` and `OMNI_ROOT` tell `OmniDesktop.exe` which `ows.exe` and
+folder to use.
+
+To publish a release, set `appVersion` in `app.go` and `version` in
+`desktop/Cargo.toml` (a test checks that they match), then push a matching tag:
 `git tag v1.2.0 && git push origin v1.2.0`. GitHub Actions
 (`.github/workflows/build.yml`) then builds the same files and attaches them to
 the release. **Actions → Build → Run workflow** builds them without a release.
@@ -408,10 +436,12 @@ The favicons in `favicons/` and `web/` are generated from `logo.png` as well.
 `installer/omni.nsi` is the installer script, in English and Bulgarian.
 
 Omni Web Server also runs on Linux. On first run it finds the system's Apache,
-`php-cgi*`, MySQL or MariaDB, Redis and Mailpit.
+`php-cgi*`, MySQL or MariaDB, Redis and Mailpit. The interface opens in the
+browser there; the window compiles on Linux in CI but is not released yet.
 
 ## License and credits
 
-Omni Web Server is released under the [MIT License](LICENSE).
+Omni Web Server is released under the [MIT License](LICENSE). It is a
+personal project: fork it, rename it, change it to suit you.
 [CREDITS.md](CREDITS.md) lists the projects it installs and builds on, and
 their licenses.

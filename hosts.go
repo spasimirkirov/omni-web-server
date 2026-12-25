@@ -85,6 +85,9 @@ func (a *App) removeHostsLines(cfg *Config, marker string) (int, error) {
 }
 
 func (a *App) hostsFile(cfg *Config) string {
+	if devCopy { // never the system file: its block belongs to the installed copy
+		return a.path("tmp", "hosts")
+	}
 	if cfg.HostsFile != "" {
 		return cfg.HostsFile
 	}

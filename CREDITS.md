@@ -12,6 +12,13 @@ choose to install it, and it stays under its own license.
 - Developed with **[Claude Code](https://claude.com/claude-code)**, Anthropic's
   AI coding agent.
 
+## Built into the window
+
+- **[Tauri](https://tauri.app/)** and its plugins (MIT or Apache License 2.0),
+  with the other Rust crates listed in `desktop/Cargo.lock`.
+- It uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
+  of the PC, installed from Microsoft when missing.
+
 ## Server components
 
 | Component | Downloaded from | License |

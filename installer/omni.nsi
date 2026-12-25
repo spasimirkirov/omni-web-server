@@ -9,7 +9,7 @@ ManifestDPIAware true
 SetCompressor /SOLID lzma
 
 !ifndef VERSION
-  !define VERSION "1.5.0"
+  !define VERSION "1.6.0"
 !endif
 !ifndef SRCDIR
   !define SRCDIR "..\dist\OmniWebServer"
@@ -21,7 +21,8 @@ SetCompressor /SOLID lzma
 !define APPNAME   "Omni Web Server"
 !define APPKEY    "OmniWebServer"
 !define APPEXE    "ows.exe"
-!define APPEXEW   "owsw.exe" ; no console window: shortcuts, autostart
+!define APPEXEW   "owsw.exe" ; the server without a console window: autostart
+!define APPGUI    "OmniDesktop.exe" ; the window: shortcuts (starts the server when needed)
 ; names before the omni -> ows rename, removed on upgrade
 !define OLDEXE    "omni.exe"
 !define OLDEXEW   "omniw.exe"
@@ -99,7 +100,8 @@ Var MigrateName
 
 !insertmacro MUI_PAGE_INSTFILES
 
-!define MUI_FINISHPAGE_RUN "$INSTDIR\${APPEXEW}"
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_FUNCTION RunApp
 !define MUI_FINISHPAGE_RUN_TEXT "$(FinishRun)"
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\README.md"
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
@@ -139,16 +141,18 @@ LangString NeedWin10 ${LANG_BULGARIAN} "Omni Web Server изисква 64-бит
 LangString VCRedist ${LANG_ENGLISH} "Installing the Microsoft Visual C++ Redistributable..."
 LangString VCRedist ${LANG_BULGARIAN} "Инсталиране на Microsoft Visual C++ Redistributable..."
 
-LangString DescCore ${LANG_ENGLISH} "Dashboard, CLI (ows), automatic vhosts, wildcard DNS and HTTPS."
-LangString DescCore ${LANG_BULGARIAN} "Табло, команден ред (ows), автоматични vhost-ове, wildcard DNS и HTTPS."
+LangString WebView2 ${LANG_ENGLISH} "Installing Microsoft Edge WebView2 (shows the window)..."
+LangString WebView2 ${LANG_BULGARIAN} "Инсталиране на Microsoft Edge WebView2 (показва прозореца)..."
+LangString DescCore ${LANG_ENGLISH} "Desktop window, CLI (ows), automatic vhosts, wildcard DNS and HTTPS."
+LangString DescCore ${LANG_BULGARIAN} "Прозорец на програмата, команден ред (ows), автоматични vhost-ове, wildcard DNS и HTTPS."
 LangString DescPath ${LANG_ENGLISH} "Every terminal (cmd, PowerShell, Git Bash) and IDE can run php, composer, mysql and ows with the same PHP and php.ini as the web server. Can be changed later in Settings."
 LangString DescPath ${LANG_BULGARIAN} "Всеки терминал (cmd, PowerShell, Git Bash) и IDE може да пуска php, composer, mysql и ows със същия PHP и php.ini като уеб сървъра. Може да се промени по-късно в Настройки."
 LangString DescVC ${LANG_ENGLISH} "Runtime needed by Apache, PHP and MySQL (skipped when already installed)."
 LangString DescVC ${LANG_BULGARIAN} "Нужен на Apache, PHP и MySQL (пропуска се, ако вече е инсталиран)."
 LangString DescStack ${LANG_ENGLISH} "Downloaded automatically on the first start, so you get a working server right away."
 LangString DescStack ${LANG_BULGARIAN} "Изтеглят се автоматично при първото стартиране, за да имате работещ сървър веднага."
-LangString DescAdmin ${LANG_ENGLISH} "Shortcuts start Omni Web Server as administrator, so hosts/DNS changes need no prompts."
-LangString DescAdmin ${LANG_BULGARIAN} "Преките пътища стартират Omni Web Server като администратор, без допълнителни въпроси за hosts/DNS."
+LangString DescAdmin ${LANG_ENGLISH} "The server starts as administrator: one Windows prompt at the start, none later for hosts/DNS changes."
+LangString DescAdmin ${LANG_BULGARIAN} "Сървърът се стартира като администратор: един въпрос от Windows при стартиране и без допълнителни за hosts/DNS."
 LangString DescDesktop ${LANG_ENGLISH} "Desktop shortcut."
 LangString DescDesktop ${LANG_BULGARIAN} "Пряк път на работния плот."
 LangString DescAutorun ${LANG_ENGLISH} "Start Omni Web Server in the background when you sign in."
@@ -161,23 +165,6 @@ LangString DescImport ${LANG_BULGARIAN} "Копира проектите и ба
 LangString ImportSteps ${LANG_ENGLISH} "On its first start Omni Web Server will import from $MigrateName ($MigrateRoot):$\r$\n$\r$\n1. Install what is missing: Apache, the PHP version $MigrateName uses, and MySQL.$\r$\n2. Stop $MigrateName and its servers. Its Windows services are set to manual start.$\r$\n3. Copy its projects to your projects folder (projects that already exist are skipped).$\r$\n4. Export its databases with its own MySQL and import them, keeping the same root password so your .env files keep working.$\r$\n5. Remove its hosts entries, its PHP/MySQL/Composer PATH entries and its startup entry.$\r$\n6. Start Apache and MySQL on the standard ports 80 and 3306.$\r$\n$\r$\nNothing is deleted: $MigrateName stays installed with its data, and you can uninstall it afterwards.$\r$\n$\r$\nContinue?"
 LangString ImportSteps ${LANG_BULGARIAN} "При първото стартиране Omni Web Server ще импортира от $MigrateName ($MigrateRoot):$\r$\n$\r$\n1. Инсталира липсващото: Apache, същата PHP версия като в $MigrateName и MySQL.$\r$\n2. Спира $MigrateName и неговите сървъри. Windows услугите му се превключват на ръчно стартиране.$\r$\n3. Копира проектите му в папката с проекти (вече съществуващите се пропускат).$\r$\n4. Експортира базите данни със собствения му MySQL и ги импортира, като запазва същата root парола, за да работят .env файловете ви.$\r$\n5. Премахва неговите записи в hosts, PHP/MySQL/Composer пътищата му от PATH и автоматичното му стартиране.$\r$\n6. Стартира Apache и MySQL на стандартните портове 80 и 3306.$\r$\n$\r$\nНищо не се изтрива: $MigrateName остава инсталиран с данните си и можете да го деинсталирате после.$\r$\n$\r$\nПродължаване?"
 ; ---- helpers ----
-
-; Set the "Run as administrator" flag of a .lnk file (byte 0x15, bit 0x20).
-!macro SetLnkRunAsAdmin LNK
-  Push $0
-  Push $1
-  FileOpen $0 "${LNK}" a
-  ${If} $0 != ""
-    FileSeek $0 0x15 SET
-    FileReadByte $0 $1
-    IntOp $1 $1 | 0x20
-    FileSeek $0 0x15 SET
-    FileWriteByte $0 $1
-    FileClose $0
-  ${EndIf}
-  Pop $1
-  Pop $0
-!macroend
 
 !macro AddPending ITEM
   ${If} $Pending == ""
@@ -235,9 +222,14 @@ Section "!Omni Web Server" SecCore
     Sleep 2500
   ${EndIf}
 
+  ; An open window would keep its exe locked.
+  nsExec::Exec 'taskkill /F /IM "${APPGUI}"'
+  Pop $0
+
   SetOutPath "$INSTDIR"
   File "${SRCDIR}\${APPEXE}"
   File "${SRCDIR}\${APPEXEW}"
+  File "${SRCDIR}\${APPGUI}"
   File "${SRCDIR}\README.md"
   File "${SRCDIR}\LICENSE"
   File "${SRCDIR}\CREDITS.md"
@@ -247,6 +239,21 @@ Section "!Omni Web Server" SecCore
   Delete "$INSTDIR\${OLDEXEW}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
+  ; Part of Windows 11 and of most Windows 10 PCs; the window needs it.
+  ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  ${If} $0 == ""
+  ${OrIf} $0 == "0.0.0.0"
+    ReadRegStr $0 HKCU "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  ${EndIf}
+  ${If} $0 == ""
+  ${OrIf} $0 == "0.0.0.0"
+    DetailPrint "$(WebView2)"
+    nsExec::ExecToLog `powershell -NoProfile -ExecutionPolicy Bypass -Command "$$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile '$TEMP\MicrosoftEdgeWebview2Setup.exe'"`
+    Pop $0
+    ExecWait '"$TEMP\MicrosoftEdgeWebview2Setup.exe" /silent /install' $0
+    Delete "$TEMP\MicrosoftEdgeWebview2Setup.exe"
+  ${EndIf}
+
   ; Programs and Features entry
   WriteRegStr HKLM "${UNINSTKEY}" "DisplayName" "${APPNAME}"
   WriteRegStr HKLM "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
@@ -255,7 +262,7 @@ Section "!Omni Web Server" SecCore
   WriteRegStr HKLM "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINSTKEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKLM "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
-  WriteRegStr HKLM "${UNINSTKEY}" "URLInfoAbout" "http://localhost:8800/"
+  WriteRegStr HKLM "${UNINSTKEY}" "URLInfoAbout" "https://github.com/spasimirkirov/omni-web-server"
   WriteRegDWORD HKLM "${UNINSTKEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINSTKEY}" "NoRepair" 1
   ; Size of the installed program only (KB). Never measure $INSTDIR: it can hold
@@ -307,7 +314,7 @@ Section "Add php, composer, mysql and ows to PATH" SecPath
 SectionEnd
 
 Section "Run as administrator" SecAdmin
-  ; read in the shortcut section below
+  ; read in the Finalize section below (ows init --admin on|off)
 SectionEnd
 
 Section "Desktop shortcut" SecDesktop
@@ -322,18 +329,12 @@ Section "-Finalize"
   SetShellVarContext current
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
     CreateDirectory "$SMPROGRAMS\$StartMenuFolder"
-    CreateShortCut "$SMPROGRAMS\$StartMenuFolder\${APPNAME}.lnk" "$INSTDIR\${APPEXEW}" "" "$INSTDIR\omni.ico"
+    CreateShortCut "$SMPROGRAMS\$StartMenuFolder\${APPNAME}.lnk" "$INSTDIR\${APPGUI}" "" "$INSTDIR\omni.ico"
     CreateShortCut "$SMPROGRAMS\$StartMenuFolder\Projects (www).lnk" "$WWWDir"
     CreateShortCut "$SMPROGRAMS\$StartMenuFolder\Uninstall ${APPNAME}.lnk" "$INSTDIR\uninstall.exe"
-    ${If} ${SectionIsSelected} ${SecAdmin}
-      !insertmacro SetLnkRunAsAdmin "$SMPROGRAMS\$StartMenuFolder\${APPNAME}.lnk"
-    ${EndIf}
   !insertmacro MUI_STARTMENU_WRITE_END
   ${If} ${SectionIsSelected} ${SecDesktop}
-    CreateShortCut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${APPEXEW}" "" "$INSTDIR\omni.ico"
-    ${If} ${SectionIsSelected} ${SecAdmin}
-      !insertmacro SetLnkRunAsAdmin "$DESKTOP\${APPNAME}.lnk"
-    ${EndIf}
+    CreateShortCut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${APPGUI}" "" "$INSTDIR\omni.ico"
   ${EndIf}
 
   CreateDirectory "$WWWDir"
@@ -342,7 +343,11 @@ Section "-Finalize"
   ${If} ${SectionIsSelected} ${SecPath}
     StrCpy $1 "on"
   ${EndIf}
-  nsExec::ExecToLog '"$INSTDIR\${APPEXE}" --root "$INSTDIR" init --www "$WWWDir" --install "$Pending" --path $1'
+  StrCpy $2 "off"
+  ${If} ${SectionIsSelected} ${SecAdmin}
+    StrCpy $2 "on"
+  ${EndIf}
+  nsExec::ExecToLog '"$INSTDIR\${APPEXE}" --root "$INSTDIR" init --www "$WWWDir" --install "$Pending" --path $1 --admin $2'
   Pop $0
   WriteRegStr HKCU "Software\${APPKEY}" "WWWDir" "$WWWDir"
 SectionEnd
@@ -357,6 +362,11 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "$(DescDesktop)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecAutorun} "$(DescAutorun)"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+; Through Explorer: the window runs as the normal user, not elevated like Setup.
+Function RunApp
+  Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPGUI}"'
+FunctionEnd
 
 ; ---- Laragon / XAMPP import ----
 
@@ -440,6 +450,8 @@ Section "Uninstall"
   ; Stops the server and removes hosts entries, the DNS rule, the PATH entry and registry values.
   nsExec::ExecToLog '"$INSTDIR\${APPEXE}" --root "$INSTDIR" cleanup'
   Pop $0
+  nsExec::Exec 'taskkill /F /IM "${APPGUI}"'
+  Pop $0
 
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(UnDeleteData)" /SD IDNO IDNO keepdata
     RMDir /r "$INSTDIR\bin"
@@ -448,10 +460,14 @@ Section "Uninstall"
     RMDir /r "$INSTDIR\logs"
     RMDir /r "$INSTDIR\tmp"
     Delete "$INSTDIR\omni.json"
+    ; the window's own data: size, position, last tab
+    RMDir /r "$LOCALAPPDATA\dev.omniwebserver.desktop"
+    RMDir /r "$APPDATA\dev.omniwebserver.desktop"
   keepdata:
 
   Delete "$INSTDIR\${APPEXE}"
   Delete "$INSTDIR\${APPEXEW}"
+  Delete "$INSTDIR\${APPGUI}"
   Delete "$INSTDIR\${OLDEXE}"
   Delete "$INSTDIR\${OLDEXEW}"
   Delete "$INSTDIR\README.md"

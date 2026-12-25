@@ -48,6 +48,9 @@ func (a *App) shims(cfg *Config) map[string]shim {
 			if exists(a.composerPhar()) {
 				out["composer"] = shim{target: cli, args: append(append([]string{}, cliArgs...), a.composerPhar()), env: "PHP_INI_SCAN_DIR="}
 			}
+			if exists(a.wpCLIPhar()) {
+				out["wp"] = shim{target: cli, args: append(append([]string{}, cliArgs...), a.wpCLIPhar()), env: "PHP_INI_SCAN_DIR="}
+			}
 		}
 	}
 	// A system-wide Node.js is on PATH by itself; shims would shadow it.
@@ -179,6 +182,9 @@ func (a *App) registryValues(cfg *Config) map[string]map[string]string {
 // syncDiscovery publishes registry values and puts bin/shims on the user PATH.
 // Both only run when something changed, so this is cheap to call from Apply.
 func (a *App) syncDiscovery(cfg *Config) []string {
+	if devCopy {
+		return nil
+	}
 	var warnings []string
 	vals := a.registryValues(cfg)
 	var sig strings.Builder
@@ -241,5 +247,6 @@ func (a *App) Cleanup() []string {
 		errs = append(errs, "registry: "+err.Error())
 	}
 	_ = os.Remove(a.path("tmp", "discovery.sig"))
+	_ = os.Remove(connectionFile(a.root))
 	return errs
 }

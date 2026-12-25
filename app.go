@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const appVersion = "1.5.0"
+const appVersion = "1.6.0"
 
 type App struct {
 	root string
@@ -50,11 +50,14 @@ type App struct {
 	pools    map[string]*phpPool
 	tasks    *TaskManager
 	quit     chan struct{}
+	conn     connection // set once, before the dashboard is served
 	quitOnce sync.Once
 
 	// guarded by mu
 	upd         UpdateView
 	updNotified string // version the tray balloon was shown for
+	wpURLs      map[string]wpURLCheck // WordPress home URLs read from the databases
+	wpChecking  bool
 }
 
 type phpPool struct {
@@ -76,6 +79,7 @@ func NewApp(root, www string) (*App, error) {
 		tasks:       NewTaskManager(),
 		quit:        make(chan struct{}),
 	}
+	a.tasks.onEnd = a.notifyTask
 	for _, d := range []string{"bin", "etc/apache/custom", "etc/php", "etc/mysql", "etc/ssl", "data", "logs", "tmp/sessions", "tmp/uploads", "tmp/downloads"} {
 		if err := os.MkdirAll(a.path(strings.Split(d, "/")...), 0o755); err != nil {
 			return nil, err
@@ -339,6 +343,7 @@ func (a *App) Apply(forceHosts bool) error {
 	cfg := a.cfg.clone()
 	webWanted := a.webWanted
 	a.mu.Unlock()
+	a.refreshWPURLs(cfg, sites)
 
 	var warnings []string
 	if cfg.DefaultPHP == "" {
@@ -627,6 +632,7 @@ func (a *App) watch() {
 	t := time.NewTicker(3 * time.Second)
 	defer t.Stop()
 	ticks := 0
+	failed := map[string]bool{}
 	for {
 		select {
 		case <-a.quit:
@@ -642,7 +648,36 @@ func (a *App) watch() {
 			a.mysql.refresh()
 			a.mailpit.refresh()
 			a.redis.refresh()
+			a.notifyFailures(failed)
 		}
+	}
+}
+
+// worthNotifying: a task that failed, or took long enough that the user has
+// most likely turned to something else.
+func worthNotifying(t TaskView) bool { return t.Status == "error" || t.Ended-t.Started >= 10 }
+
+// notifyTask shows a Windows notification, also when the window is closed.
+func (a *App) notifyTask(t TaskView) {
+	if !worthNotifying(t) {
+		return
+	}
+	if t.Status == "error" {
+		a.trayBalloon(t.Title+" failed", t.Error, true)
+		return
+	}
+	a.trayBalloon(t.Title, t.Message, false)
+}
+
+// notifyFailures reports each service once when it goes down by itself.
+func (a *App) notifyFailures(known map[string]bool) {
+	for name, p := range map[string]*Proc{"Apache": a.apache, "MySQL": a.mysql, "Mailpit": a.mailpit, "Redis": a.redis} {
+		st := p.Status()
+		down := st.State == "failed"
+		if down && !known[name] {
+			a.trayBalloon(name+" is not running", st.Error, true)
+		}
+		known[name] = down
 	}
 }
 

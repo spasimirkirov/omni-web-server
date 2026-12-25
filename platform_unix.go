@@ -180,3 +180,10 @@ func defenderStatus(paths, procs []string) string { return "unsupported" }
 func defenderRun(action string, paths, procs []string) error {
 	return errors.New("Windows Defender exclusions exist only on Windows")
 }
+
+// "Start with Windows" has no equivalent here; use your desktop's autostart settings.
+func readAutorun(name string) (string, bool, bool) { return "", false, false }
+
+func writeAutorun(name, cmd string) error { return nil }
+
+func deleteAutorun(name string) error { return nil }

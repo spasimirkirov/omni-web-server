@@ -171,6 +171,10 @@ func (a *App) scanSitesLocked() ([]Site, bool) {
 			}
 		}
 		s.URLMismatch = envURLMismatches(checkEnvURLs(cfg, s))
+		if fw == "wordpress" && !s.Missing {
+			// home from the database, read in the background by refreshWPURLs
+			s.URLMismatch = append(s.URLMismatch, a.wpURLMismatchLocked(s, siteBaseURL(cfg, s.Host))...)
+		}
 		if other, dup := seenHosts[s.Host]; dup {
 			s.Warning = "host name collides with " + other
 			s.Enabled = false

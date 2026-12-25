@@ -219,6 +219,16 @@ func (a *App) fixEnvURLs(names []string) ([]string, error) {
 		if len(only) > 0 && !only[s.Name] {
 			continue
 		}
+		for _, u := range s.URLMismatch {
+			if u.File == "database" { // WordPress: search-replace in the database, as a task
+				if _, err := a.startWPFixURL(s.Name, u.Value); err != nil {
+					errs = append(errs, fmt.Sprintf("%s: %v", s.Name, err))
+				} else {
+					done = append(done, fmt.Sprintf("%s: moving WordPress from %s to %s (see Activity)", s.Name, u.Value, u.Want))
+				}
+				break
+			}
+		}
 		bad := envURLMismatches(checkEnvURLs(cfg, s))
 		if len(bad) == 0 {
 			continue

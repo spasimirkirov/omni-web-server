@@ -162,11 +162,19 @@ func elevatedWriteHosts(path, content string) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(os.TempDir(), "omni-hosts.txt")
-	if err := os.WriteFile(tmp, []byte(content), 0o644); err != nil {
+	f, err := os.CreateTemp("", "omni-hosts-*.txt")
+	if err != nil {
 		return err
 	}
+	tmp := f.Name()
 	defer os.Remove(tmp)
+	_, err = f.WriteString(content)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
 	ps := fmt.Sprintf("$p = Start-Process -FilePath %s -ArgumentList @('hosts-apply', %s, %s) -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode",
 		psQuote(exe), psQuote(`"`+tmp+`"`), psQuote(`"`+path+`"`))
 	out, err := hiddenCommand("powershell", "-NoProfile", "-NonInteractive", "-Command", ps).CombinedOutput()
