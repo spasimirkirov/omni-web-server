@@ -78,7 +78,8 @@ function renderGlobal() {
   $("#global-actions").innerHTML = `
     ${S.platform === "windows" && !S.admin ? `<span class="badge" title="The hosts file needs administrator rights; you will get a UAC prompt when it changes.">not admin</span>` : ""}
     <button class="btn primary" data-act="start-all">${anyRunning ? "Restart all" : "Start all"}</button>
-    <button class="btn" data-act="stop-all">Stop all</button>`;
+    <button class="btn" data-act="stop-all">Stop all</button>
+    <button class="btn" data-report title="Opens a form on GitHub">Report a problem</button>`;
 }
 
 function updateDismissed(v) { try { return localStorage.getItem("omni-update-later") === v; } catch (e) { return false; } }
@@ -99,7 +100,7 @@ function renderNotices() {
     <div class="task">
       <div class="row"><strong>${esc(t.title)}</strong>${t.steps ? `<button class="btn small" data-task-open="${t.id}" data-site="${esc((t.title.match(/^Create (.+) \(/) || [])[1] || "")}">Details</button>` : ""}<span class="muted small">${esc(t.status === "running" ? t.message : t.status === "done" ? (t.message || "Done") : "Failed")}</span></div>
       ${t.status === "running" ? `<div class="progress ${t.progress < 0 ? "indet" : ""}"><div style="width:${Math.max(0, t.progress) * 100}%"></div></div>` : ""}
-      ${t.error ? `<div class="err">${esc(t.error)}</div>` : ""}
+      ${t.error ? `<div class="err">${esc(t.error)}</div><button class="btn small" data-report="${t.id}">Report a problem</button>` : ""}
     </div>`).join("")}</div>` : `<h2>Activity</h2><div class="empty">Nothing yet. Installs, updates, domain changes and new projects show their progress here.</div>`;
 }
 
@@ -677,7 +678,7 @@ async function refresh(force) {
     shown = "";
     offline = !!native && !!e.offline;
     $("#notices").innerHTML = offline
-      ? `<div class="notice error row"><span>Omni Web Server is not running.</span><span class="spacer"></span><button class="btn small primary" data-act="connect">Start it</button></div>`
+      ? `<div class="notice error row"><span>Omni Web Server is not running.</span><span class="spacer"></span><button class="btn small" data-report>Report a problem</button><button class="btn small primary" data-act="connect">Start it</button></div>`
       : `<div class="notice error">Cannot reach Omni Web Server: ${esc(e.message)}</div>`;
   }
 }
@@ -687,7 +688,7 @@ async function connect() {
   $("#notices").innerHTML = `<div class="notice info">Starting Omni Web Server…</div>`;
   try { await invoke("connect"); } catch (e) {
     offline = true;
-    $("#notices").innerHTML = `<div class="notice error row"><span>${esc(e)}</span><span class="spacer"></span><button class="btn small primary" data-act="connect">Try again</button></div>`;
+    $("#notices").innerHTML = `<div class="notice error row"><span>${esc(e)}</span><span class="spacer"></span><button class="btn small" data-report>Report a problem</button><button class="btn small primary" data-act="connect">Try again</button></div>`;
     return false;
   }
   await refresh(true);
@@ -735,6 +736,26 @@ function ask(text, yes, danger) {
     dlg.returnValue = "";
     dlg.showModal();
   });
+}
+
+// reportProblem opens the bug form on GitHub with the versions, and the error of
+// a failed task, filled in. The user reads and submits it there. The log goes
+// through the clipboard: it is too long for a web address.
+async function reportProblem(task) {
+  let r = { url: "https://github.com/spasimirkirov/omni-web-server/issues/new?template=bug.yml", log: "" };
+  try { r = await api("GET", "/api/report?task=" + enc(task || "")); } catch (e) { /* the server is down: the empty form still works */ }
+  const v = await dialog("Report a problem", `
+    <div>This opens a form on GitHub in your browser with your version filled in. You need a free GitHub account.</div>
+    <div class="hint"><strong>Reports are public.</strong> Nothing is sent until you submit the form there.</div>
+    ${r.log ? `<label><input type="checkbox" name="log"> Copy the log, to paste it into the form</label>
+    <details><summary>See the log</summary><pre class="report-log">${esc(r.log)}</pre></details>
+    <div class="hint">Your user name, email addresses and the MySQL password are hidden. Project names are not.</div>` : ""}`, "Continue on GitHub");
+  if (!v) return;
+  if (v.log) {
+    try { await navigator.clipboard.writeText(r.log); toast("Log copied: paste it into the Log field with Ctrl+V"); }
+    catch (e) { toast("Could not copy the log: " + e.message, true); }
+  }
+  if (native) await invoke("open_external", { url: r.url }); else window.open(r.url, "_blank", "noopener");
 }
 
 // Next to a path field, in the desktop window: the folder picker of the system.
@@ -794,7 +815,7 @@ function taskDialog(id, siteName, onFinish) {
       <details ${openLog ? "open" : ""}><summary class="small muted">Output</summary><pre class="tlog" id="task-log">${esc((t.log || []).join("\n")) || "…"}</pre></details>
       <div class="row" style="justify-content:flex-end">
         ${running ? `<span class="small muted" style="margin-right:auto">You can close this window: the work goes on in the background.</span><button class="btn" data-task-close>Run in background</button>` : ""}
-        ${t.status === "error" ? `<button class="btn" data-log-open="projects">Open the projects log</button><button class="btn primary" data-task-close>Close</button>` : ""}
+        ${t.status === "error" ? `<button class="btn" data-report="${t.id}">Report a problem</button><button class="btn" data-log-open="projects">Open the projects log</button><button class="btn primary" data-task-close>Close</button>` : ""}
         ${t.status === "done" ? `${siteName ? `<button class="btn" data-site-open="${esc(siteName)}" data-what="folder">Open folder</button>` : ""}<button class="btn" data-task-close>Close</button>${t.url ? `<a class="btn primary" href="${esc(t.url)}" target="_blank" rel="noopener">Open site</a>` : ""}` : ""}
       </div>`;
     const log = $("#task-log");
@@ -1260,6 +1281,7 @@ document.addEventListener("click", async e => {
   const d = t.dataset;
   try {
     if (d.browse !== undefined) return await browse(t);
+    if (d.report !== undefined) return await reportProblem(d.report);
     if (d.copy) { await navigator.clipboard.writeText(d.copy); return toast("Address copied"); }
     if (d.siteSwitch) {
       const on = !S.sites.find(x => x.name === d.siteSwitch).enabled;

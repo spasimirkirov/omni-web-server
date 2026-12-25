@@ -3,6 +3,14 @@
 What changed for users in each version. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.7.0
+
+### Added
+
+- **Report a problem** in the window, next to failed tasks and in the tray menu.
+  It opens the bug form on GitHub with your versions filled in; nothing is sent
+  until you submit it there.
+
 ## 1.6.1
 
 ### Fixed
