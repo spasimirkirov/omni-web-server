@@ -155,6 +155,8 @@ LangString DescAdmin ${LANG_ENGLISH} "The server starts as administrator: one Wi
 LangString DescAdmin ${LANG_BULGARIAN} "Сървърът се стартира като администратор: един въпрос от Windows при стартиране и без допълнителни за hosts/DNS."
 LangString DescDesktop ${LANG_ENGLISH} "Desktop shortcut."
 LangString DescDesktop ${LANG_BULGARIAN} "Пряк път на работния плот."
+LangString DescUpdates ${LANG_ENGLISH} "Asks GitHub, windows.php.net and getcomposer.org for new versions. Nothing about you or your projects is sent, and nothing is installed by itself."
+LangString DescUpdates ${LANG_BULGARIAN} "Пита GitHub, windows.php.net и getcomposer.org за нови версии. Не изпраща нищо за вас или проектите ви и не инсталира нищо само."
 LangString DescAutorun ${LANG_ENGLISH} "Start Omni Web Server in the background when you sign in."
 LangString DescAutorun ${LANG_BULGARIAN} "Стартирай Omni Web Server във фонов режим при влизане в Windows."
 
@@ -194,6 +196,7 @@ Function .onInit
   Call DetectOldStack
   Call KeepAutorun
   Call KeepPath
+  Call KeepUpdates
 FunctionEnd
 
 Function WWWPagePre
@@ -324,6 +327,10 @@ Section /o "Start with Windows" SecAutorun
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPKEY}" '"$INSTDIR\${APPEXEW}" serve --no-browser'
 SectionEnd
 
+Section "Check for updates once a day" SecUpdates
+  ; read in the Finalize section below (ows init --updates on|off)
+SectionEnd
+
 ; Runs last: shortcuts, then settings + PATH + registry through omni init.
 Section "-Finalize"
   SetShellVarContext current
@@ -347,7 +354,11 @@ Section "-Finalize"
   ${If} ${SectionIsSelected} ${SecAdmin}
     StrCpy $2 "on"
   ${EndIf}
-  nsExec::ExecToLog '"$INSTDIR\${APPEXE}" --root "$INSTDIR" init --www "$WWWDir" --install "$Pending" --path $1 --admin $2'
+  StrCpy $3 "off"
+  ${If} ${SectionIsSelected} ${SecUpdates}
+    StrCpy $3 "on"
+  ${EndIf}
+  nsExec::ExecToLog '"$INSTDIR\${APPEXE}" --root "$INSTDIR" init --www "$WWWDir" --install "$Pending" --path $1 --admin $2 --updates $3'
   Pop $0
   WriteRegStr HKCU "Software\${APPKEY}" "WWWDir" "$WWWDir"
 SectionEnd
@@ -361,6 +372,7 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SecAdmin} "$(DescAdmin)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "$(DescDesktop)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecAutorun} "$(DescAutorun)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecUpdates} "$(DescUpdates)"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 ; Through Explorer: the window runs as the normal user, not elevated like Setup.
@@ -407,6 +419,17 @@ Function KeepAutorun
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPKEY}"
   ${If} $0 != ""
     !insertmacro SelectSection ${SecAutorun}
+  ${EndIf}
+FunctionEnd
+
+; An upgrade keeps the daily check off when it was turned off in Settings.
+Function KeepUpdates
+  ${If} ${FileExists} "$INSTDIR\omni.json"
+    nsExec::Exec '"$SYSDIR\findstr.exe" /R /C:"skip_update_check.: *true" "$INSTDIR\omni.json"'
+    Pop $0
+    ${If} $0 == 0
+      !insertmacro UnselectSection ${SecUpdates}
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
