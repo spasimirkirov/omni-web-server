@@ -11,6 +11,10 @@ What changed for users in each version. Versions follow
   It opens the bug form on GitHub with your versions filled in; nothing is sent
   until you submit it there.
 
+### Fixed
+
+- An install address for a component that cannot use one is refused instead of ignored.
+
 ## 1.6.1
 
 ### Fixed
