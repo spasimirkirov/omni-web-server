@@ -438,7 +438,7 @@ the window and uninstalls it (`scripts/test-installer.ps1`).
 
 ```sh
 go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon logo.png --manifest cli \
-  --product-name "Omni Web Server" --product-version 1.9.0 --file-version 1.9.0.0 \
+  --product-name "Omni Web Server" --product-version 1.9.1 --file-version 1.9.1.0 \
   --file-description "Omni Web Server - Apache, PHP, MySQL for Windows" \
   --copyright "Omni Web Server" --original-filename ows.exe
 ```

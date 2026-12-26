@@ -75,6 +75,7 @@ function hostURL(host, plain) {
 // ---------- rendering ----------
 function renderGlobal() {
   const anyRunning = S.services.some(s => s.status.state === "running");
+  $("#version").textContent = "- " + S.version;
   $("#global-actions").innerHTML = `
     ${S.platform === "windows" && !S.admin ? `<span class="badge" title="The hosts file needs administrator rights; you will get a UAC prompt when it changes.">not admin</span>` : ""}
     <button class="btn primary" data-act="start-all">${anyRunning ? "Restart all" : "Start all"}</button>
@@ -105,51 +106,66 @@ function renderNotices() {
     </div>`).join("")}</div>` : `<h2>Activity</h2><div class="empty">Nothing yet. Installs, updates, domain changes and new projects show their progress here.</div>`;
 }
 
-function svcCard(s) {
-  const st = s.status.state;
-  const running = st === "running" || st === "starting" || st === "restarting";
-  let body;
-  if (!s.installed) {
-    const comp = s.name;
-    const buttons = {
-      mysql: `<button class="btn primary" data-install="mysql">Install MySQL 8.4</button><button class="btn" data-install="mariadb">Install MariaDB 11.4</button>`,
-      apache: `<button class="btn primary" data-install="apache">Install Apache</button>`,
-      mailpit: `<button class="btn primary" data-install="mailpit">Install Mailpit</button>`,
-      redis: `<button class="btn primary" data-install="redis">Install Redis</button>`,
-    };
-    const blurb = { mailpit: "Catches every email your apps send, with a web inbox.", redis: "Cache, queues and sessions for Laravel." }[s.name];
-    body = `<div class="meta">Not installed${blurb ? " · " + esc(blurb) : ""}</div>
-      <div class="actions">
-        ${S.platform === "windows" ? buttons[s.name] : `<span class="muted small">Install it with your package manager; Omni Web Server detects it on first run.</span>`}
-        <button class="btn" data-install-url="${comp}">From URL…</button>
-      </div>`;
-  } else {
-    body = `<div class="meta">${esc(s.version || "")} · ${s.info ? esc(s.info) : "port " + s.port}${s.status.pid ? " · PID " + s.status.pid : ""}</div>
-      <div class="actions">
-        ${running ? `<button class="btn" data-svc="${s.name}" data-a="restart">Restart</button><button class="btn" data-svc="${s.name}" data-a="stop">Stop</button>`
-                  : `<button class="btn primary" data-svc="${s.name}" data-a="start">Start</button>`}
-        ${s.update ? `<button class="btn primary" data-mysql-update="${esc(s.update)}">Update to ${esc(s.update)}</button>` : ""}
-        ${s.url && st === "running" ? `<a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener">Open inbox</a>` : ""}
-        <button class="btn" data-log="${{ mysql: "mysql_error", apache: "apache_error" }[s.name] || s.name}">Log</button>
-        ${s.name === "redis" && S.platform === "windows" ? (S.php || []).filter(p => !p.extensions.some(e => e.name === "redis" && !e.missing && (e.enabled || e.builtin))).map(p => `<button class="btn" data-install="phpext" data-version="${esc(p.minor)}:redis" title="Redis server is installed, but PHP ${esc(p.minor)} has no redis extension (Class &quot;Redis&quot; not found)">Add Redis extension to PHP ${esc(p.minor)}</button>`).join("") : ""}
-      </div>`;
-  }
-  return `<div class="panel svc">
-    <div class="top"><span class="dot ${esc(st)}"></span><span class="name">${esc(s.title)}</span><span class="state">${s.installed ? esc(st) : ""}</span></div>
-    ${body}
-    ${s.restart_needed ? `<div class="notice warn" style="margin-top:8px">Settings changed. Restart ${esc(s.title)} to apply them.</div>` : ""}
-    ${s.status.error ? `<div class="err">${esc(s.status.error)}</div>` : ""}
+// One line of the services list: name and state, version, details, buttons.
+function svcLine({ dot, name, state, version, info, title, buttons, notes }) {
+  return `<div class="svc-line">
+    <div class="who"><span class="dot ${esc(dot)}"></span><strong>${esc(name)}</strong><span class="state">${esc(state)}</span></div>
+    <div class="ver">${esc(version)}</div>
+    <div class="info" title="${esc(title || "")}">${esc(info)}</div>
+    <div class="actions">${buttons}</div>
+    ${notes || ""}
   </div>`;
 }
 
-function phpCard() {
+function svcRow(s) {
+  const st = s.status.state;
+  const running = st === "running" || st === "starting" || st === "restarting";
+  const notes = `${s.restart_needed ? `<div class="notice warn">Settings changed. Restart ${esc(s.title)} to apply them.</div>` : ""}${s.status.error ? `<div class="err">${esc(s.status.error)}</div>` : ""}`;
+  if (!s.installed) {
+    const install = {
+      mysql: `<button class="btn small primary" data-install="mysql">Install MySQL 8.4</button><button class="btn small" data-install="mariadb">Install MariaDB 11.4</button>`,
+      apache: `<button class="btn small primary" data-install="apache">Install Apache</button>`,
+      mailpit: `<button class="btn small primary" data-install="mailpit">Install Mailpit</button>`,
+      redis: `<button class="btn small primary" data-install="redis">Install Redis</button>`,
+    }[s.name];
+    const blurb = { mailpit: "Catches every email your apps send, with a web inbox.", redis: "Cache, queues and sessions for Laravel." }[s.name] || "";
+    const win = S.platform === "windows";
+    return svcLine({
+      dot: "", name: s.title, state: "not installed", version: "", notes,
+      info: win ? blurb : "Install it with your package manager; Omni Web Server detects it on first run.",
+      buttons: `${win ? install : ""}<button class="btn small" data-install-url="${s.name}">From URL…</button>`,
+    });
+  }
+  const noRedis = s.name === "redis" && S.platform === "windows" ? (S.php || []).filter(p => !p.extensions.some(e => e.name === "redis" && !e.missing && (e.enabled || e.builtin))) : [];
+  return svcLine({
+    dot: st, name: s.title, state: st, version: s.version || "", notes,
+    info: s.info || "port " + s.port,
+    title: s.status.pid ? "PID " + s.status.pid : "",
+    // Restart, Stop and Log come last, so they line up in every row.
+    buttons: `${s.update ? `<button class="btn small primary" data-mysql-update="${esc(s.update)}">Update to ${esc(s.update)}</button>` : ""}
+      ${noRedis.map(p => `<button class="btn small" data-install="phpext" data-version="${esc(p.minor)}:redis" title="Redis server is installed, but PHP ${esc(p.minor)} has no redis extension (Class &quot;Redis&quot; not found)">Add to PHP ${esc(p.minor)}</button>`).join("")}
+      ${s.url && st === "running" ? `<a class="btn small" href="${esc(s.url)}" target="_blank" rel="noopener">Open inbox</a>` : ""}
+      ${running ? `<button class="btn small" data-svc="${s.name}" data-a="restart">Restart</button><button class="btn small" data-svc="${s.name}" data-a="stop">Stop</button>`
+                : `<button class="btn small primary" data-svc="${s.name}" data-a="start">Start</button>`}
+      <button class="btn small" data-log="${{ mysql: "mysql_error", apache: "apache_error" }[s.name] || s.name}">Log</button>`,
+  });
+}
+
+function phpRows() {
   const vs = S.php || [];
-  return `<div class="panel svc">
-    <div class="top"><span class="dot ${vs.some(p => p.running) ? "running" : ""}"></span><span class="name">PHP</span><span class="state">${vs.length} version${vs.length === 1 ? "" : "s"}</span></div>
-    ${vs.length ? vs.map(p => `<div class="meta">${p.default ? "★ " : ""}<strong>${esc(p.minor)}</strong> ${esc(p.version)}${p.update ? ` (update ${esc(p.update)} available)` : ""} · ${p.in_use ? `${p.running}/${p.workers} workers (${p.busy} busy, ${p.queued} waiting) · port ${p.port}` : "not in use"}</div>`).join("")
-                : `<div class="meta">No PHP installed</div>`}
-    <div class="actions"><button class="btn" data-goto="php">Manage PHP</button></div>
-  </div>`;
+  const buttons = `<button class="btn small" data-goto="php">Manage PHP</button>`;
+  if (!vs.length) return svcLine({ dot: "", name: "PHP", state: "not installed", version: "", info: "", buttons });
+  return vs.map(p => svcLine({
+    dot: p.running ? "running" : "", name: "PHP " + p.minor, state: p.running ? "running" : p.in_use ? "stopped" : "not in use", version: p.version, buttons,
+    info: [p.default ? "default" : "", p.in_use ? `port ${p.port} · ${p.running}/${p.workers} workers` : "", p.update ? `update ${p.update} available` : ""].filter(Boolean).join(" · "),
+    title: p.in_use ? `${p.busy} busy, ${p.queued} waiting` : "",
+  })).join("");
+}
+
+// Apache and PHP serve the pages together, so they stand together.
+function servicesList() {
+  const [first, ...rest] = S.services;
+  return `<div class="panel svc-list">${svcRow(first)}${phpRows()}${rest.map(svcRow).join("")}</div>`;
 }
 
 function phpOptions(selected) {
@@ -178,7 +194,7 @@ function renderOverview(force) {
   if (!force && el.contains(document.activeElement) && (document.activeElement.tagName === "SELECT" || (npPanel && npPanel.contains(document.activeElement)))) return;
   const sites = S.sites || [];
   el.innerHTML = `
-    <div class="grid">${S.services.map(svcCard).join("")}${phpCard()}</div>
+    ${servicesList()}
     ${urlFixNotice(sites)}
     <h2>Projects <span class="muted small" style="font-weight:400">${esc(S.settings.www_dir)}</span><span class="spacer"></span>
       ${sites.length ? `<input type="search" id="site-search" placeholder="Search projects (Ctrl+F)" aria-label="Search projects" value="${esc(siteFilter)}">` : ""}
