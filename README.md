@@ -459,7 +459,7 @@ download, the servers below see your IP address and the name of the program.
 - **By itself, only to look for new versions:** once a day it asks GitHub
   (`api.github.com`) for its own releases and `windows.php.net` for PHP releases, and
   `endoflife.date` and `dev.mysql.com` (or `downloads.mariadb.org`) for the
-  database server;
+  database server, `apachelounge.com` for Apache and GitHub for Redis and Mailpit;
   while the window is open and Composer is installed, it asks `getcomposer.org`
   for the newest Composer. Turn all of this off in the installer (**Check for
   updates once a day**) or later under **Settings → Updates**.
