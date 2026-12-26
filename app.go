@@ -59,7 +59,7 @@ type App struct {
 
 	// guarded by mu
 	upd         UpdateView
-	latest      map[string]string     // service: address of its newest build
+	latest      map[string]build      // newest download of each service
 	mysqlLatest string                // newest release of the installed series
 	updNotified string                // version the tray balloon was shown for
 	wpURLs      map[string]wpURLCheck // WordPress home URLs read from the databases
@@ -81,7 +81,7 @@ func NewApp(root, www string) (*App, error) {
 		phpWarnings: map[string][]string{},
 		staticMods:  map[string]map[string]bool{},
 		versions:    map[string]string{},
-		latest:      map[string]string{},
+		latest:      map[string]build{},
 		pools:       map[string]*phpPool{},
 		tasks:       NewTaskManager(),
 		quitting:    make(chan struct{}),

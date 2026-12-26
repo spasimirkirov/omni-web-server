@@ -219,17 +219,22 @@ var mailpitVersionRe = regexp.MustCompile(`v?(\d+\.\d+\.\d+)`)
 // ---- installers ----
 
 func (a *App) installMailpit(t *Task, customURL string) error {
-	u := customURL
+	u, sha := customURL, ""
 	if u == "" {
 		if runtime.GOOS != "windows" {
 			return errors.New("on Linux/macOS install Mailpit with its install script or package manager; it is detected on PATH")
 		}
-		u = "https://github.com/axllent/mailpit/releases/latest/download/mailpit-windows-amd64.zip"
+		t.Set("Looking up the latest Mailpit", -1)
+		b, err := latestMailpit()
+		if err != nil {
+			return err
+		}
+		u, sha = b.url, b.sha
 	}
 	if a.mailpit.Running() {
 		_ = a.mailpit.Stop()
 	}
-	dir, err := a.installZip(t, u, "", "", "mailpit", "mailpit", exeName("mailpit"))
+	dir, err := a.installZip(t, u, "", sha, "mailpit", "mailpit", exeName("mailpit"))
 	if err != nil {
 		return err
 	}
@@ -243,54 +248,63 @@ func (a *App) installMailpit(t *Task, customURL string) error {
 
 var redisAssetRe = regexp.MustCompile(`(?i)^redis-[\d.]+-windows-x64[^"]*\.zip$`)
 
-// latestRedisURL asks GitHub for the newest redis-windows build (MSYS2 variant preferred).
-func latestRedisURL() (string, error) {
-	body, err := fetchText("https://api.github.com/repos/redis-windows/redis-windows/releases/latest")
+// build is a download and its SHA-256, "" when the maker publishes none.
+type build struct{ url, sha string }
+
+// latestGitHubBuild picks an asset of the newest release: the last one that
+// better prefers, or the first that matches.
+func latestGitHubBuild(repo string, match, better func(name string) bool) (build, error) {
+	body, err := fetchText("https://api.github.com/repos/" + repo + "/releases/latest")
 	if err != nil {
-		return "", err
+		return build{}, err
 	}
-	var rel struct {
-		Assets []struct {
-			Name string `json:"name"`
-			URL  string `json:"browser_download_url"`
-		} `json:"assets"`
-	}
+	var rel ghRelease
 	if err := json.Unmarshal([]byte(body), &rel); err != nil {
-		return "", err
+		return build{}, err
 	}
-	best := ""
+	var best build
 	for _, as := range rel.Assets {
-		n := strings.ToLower(as.Name)
-		if !redisAssetRe.MatchString(as.Name) || strings.Contains(n, "service") {
-			continue
-		}
-		if best == "" || strings.Contains(n, "msys2") {
-			best = as.URL
+		if n := strings.ToLower(as.Name); match(n) && (best.url == "" || better(n)) {
+			best = build{as.URL, strings.TrimPrefix(as.Digest, "sha256:")}
 		}
 	}
-	if best == "" {
-		return "", errors.New("no Windows Redis build found; use 'install from URL'")
+	if best.url == "" {
+		return build{}, errors.New("no Windows build found in the newest release of " + repo + "; use 'From URL'")
 	}
 	return best, nil
 }
 
+// latestRedis is the newest redis-windows build (MSYS2 variant preferred).
+func latestRedis() (build, error) {
+	return latestGitHubBuild("redis-windows/redis-windows",
+		func(n string) bool { return redisAssetRe.MatchString(n) && !strings.Contains(n, "service") },
+		func(n string) bool { return strings.Contains(n, "msys2") })
+}
+
+func latestMailpit() (build, error) {
+	return latestGitHubBuild("axllent/mailpit",
+		func(n string) bool { return n == "mailpit-windows-amd64.zip" },
+		func(string) bool { return false })
+}
+
 func (a *App) installRedis(t *Task, customURL string) error {
-	u := customURL
+	u, sha := customURL, ""
 	if u == "" {
 		if runtime.GOOS != "windows" {
 			return errors.New("on Linux/macOS install redis-server with your package manager; it is detected on PATH")
 		}
 		t.Set("Looking up the latest Redis for Windows", -1)
-		var err error
-		if u, err = latestRedisURL(); err != nil {
+		b, err := latestRedis()
+		if err != nil {
 			return err
 		}
+		u, sha = b.url, b.sha
 	}
 	if a.redis.Running() {
 		_ = a.redis.Stop()
 	}
 	name := "redis-" + versionRe.FindString(filepath.Base(u))
-	dir, err := a.installZip(t, u, "", "", "redis", name, exeName("redis-server"))
+	dir, err := a.installZip(t, u, "", sha, "redis", name, exeName("redis-server"))
 	if err != nil {
 		return err
 	}

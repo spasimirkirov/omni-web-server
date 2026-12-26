@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -37,5 +38,18 @@ func TestWriteWhileRead(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(p); string(b) != "new" {
 		t.Fatalf("got %q", b)
+	}
+}
+
+// The installer ends the program, so it must not run beside other work.
+func TestUpdateWaitsForOtherTasks(t *testing.T) {
+	a := &App{cfg: &Config{}, tasks: NewTaskManager()}
+	a.upd = UpdateView{Available: true, CanInstall: true, Version: "9.9.9"}
+	end := make(chan struct{})
+	a.tasks.Run("Update the database server", func(*Task) error { <-end; return nil })
+	_, err := a.startUpdate()
+	close(end)
+	if err == nil || !strings.Contains(err.Error(), "Update the database server") {
+		t.Fatalf("got %v", err)
 	}
 }

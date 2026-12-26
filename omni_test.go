@@ -270,10 +270,14 @@ func TestWildcardDNS(t *testing.T) {
 	var srv *dnsServer
 	var err error
 	port := 0
-	// A free UDP port can be reserved for TCP (Hyper-V, WSL): try a few.
+	// Windows reserves blocks of TCP ports (Hyper-V, WSL), so ask for a TCP port;
+	// its UDP twin may be taken: try a few.
 	for i := 0; i < 20 && srv == nil; i++ {
-		l, _ := net.ListenPacket("udp", "127.0.0.1:0")
-		port = l.LocalAddr().(*net.UDPAddr).Port
+		l, lerr := net.Listen("tcp", "127.0.0.1:0")
+		if lerr != nil {
+			t.Fatal(lerr)
+		}
+		port = l.Addr().(*net.TCPAddr).Port
 		l.Close()
 		srv, err = startDNS(port, "local", log.New(io.Discard, "", 0))
 	}

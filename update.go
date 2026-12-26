@@ -203,15 +203,21 @@ func (a *App) installedBySetup() bool {
 		strings.EqualFold(filepath.Dir(exe), filepath.Clean(a.root)) && exists(a.path("uninstall.exe"))
 }
 
+const selfUpdateTitle = "Update to version "
+
 // startUpdate installs the release found by the last check.
 func (a *App) startUpdate() (*Task, error) {
 	v := a.updateView()
 	if !v.Available || !v.CanInstall {
 		return nil, badRequest("there is no update that can be installed from here")
 	}
-	title := "Update to version " + v.Version
-	if a.tasks.Busy(title) {
+	title := selfUpdateTitle + v.Version
+	// The installer ends this program, which would cut off the other work,
+	// such as the copy of the databases.
+	if other := a.tasks.Running(); other == title {
 		return nil, badRequest("%s is already running", title)
+	} else if other != "" {
+		return nil, badRequest("wait until this is finished, then update: %s", other)
 	}
 	return a.tasks.Run(title, func(t *Task) error {
 		sum := strings.TrimPrefix(v.setup.Digest, "sha256:")

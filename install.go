@@ -153,7 +153,9 @@ func (a *App) download(t *Task, u, referer, wantSHA string) (string, error) {
 	pw := &progressWriter{t: t, label: "Downloading " + name, total: resp.ContentLength}
 	_, err = io.Copy(io.MultiWriter(f, h, pw), resp.Body)
 	pw.finish()
-	f.Close()
+	if e := f.Close(); err == nil {
+		err = e
+	}
 	if err != nil {
 		os.Remove(dest + ".part")
 		return "", fmt.Errorf("download interrupted: %v", err)
@@ -204,7 +206,9 @@ func extractZip(t *Task, src, dest string) error {
 		}
 		_, err = io.Copy(out, rc)
 		rc.Close()
-		out.Close()
+		if e := out.Close(); err == nil {
+			err = e
+		}
 		if err != nil {
 			return err
 		}
@@ -466,6 +470,12 @@ func (a *App) ensureCACert(t *Task) {
 // ---- Apache (Apache Lounge) ----
 
 var apacheLoungeRe = regexp.MustCompile(`(?i)href="([^"]*httpd-2\.4\.\d+-[^"]*win64-VS\d+\.zip)"`)
+
+// latestApache is the newest Apache build; Apache Lounge publishes no SHA-256.
+func latestApache() (build, error) {
+	u, err := latestApacheURL()
+	return build{url: u}, err
+}
 
 func latestApacheURL() (string, error) {
 	const page = "https://www.apachelounge.com/download/"

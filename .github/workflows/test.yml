@@ -46,7 +46,7 @@ jobs:
           check-latest: true
 
       - name: Server
-        run: go vet ./... && go test ./...
+        run: go vet ./... && go test -race ./...
         shell: bash
 
       - name: Libraries for the window

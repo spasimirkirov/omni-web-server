@@ -1140,6 +1140,9 @@ func (a *App) startInstall(component, version, u string) (*Task, error) {
 	if a.tasks.Busy(title) {
 		return nil, badRequest("%s is already running", title)
 	}
+	if other := a.tasks.Running(); strings.HasPrefix(other, selfUpdateTitle) {
+		return nil, badRequest("Omni Web Server is being updated; try again after it")
+	}
 	return a.tasks.Run(title, fn), nil
 }
 
