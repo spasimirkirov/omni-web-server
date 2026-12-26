@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand"
 	"net"
 	"os"
 	"path/filepath"
@@ -270,15 +271,10 @@ func TestWildcardDNS(t *testing.T) {
 	var srv *dnsServer
 	var err error
 	port := 0
-	// Windows reserves blocks of TCP ports (Hyper-V, WSL), so ask for a TCP port;
-	// its UDP twin may be taken: try a few.
+	// Windows reserves whole blocks of ports (Hyper-V, WSL), mostly from 49152 up,
+	// and hands out free ones in order: try random ones below that instead.
 	for i := 0; i < 20 && srv == nil; i++ {
-		l, lerr := net.Listen("tcp", "127.0.0.1:0")
-		if lerr != nil {
-			t.Fatal(lerr)
-		}
-		port = l.Addr().(*net.TCPAddr).Port
-		l.Close()
+		port = 20000 + rand.Intn(29000)
 		srv, err = startDNS(port, "local", log.New(io.Discard, "", 0))
 	}
 	if err != nil {
