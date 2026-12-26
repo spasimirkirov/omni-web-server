@@ -53,3 +53,12 @@ func TestUpdateWaitsForOtherTasks(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestInstallStaysInItsFolder(t *testing.T) {
+	a := &App{root: t.TempDir()}
+	for _, name := range []string{"php-../../8.4.1", `php-..\8.4.1`, "a/b", "c:x"} {
+		if _, err := a.installZip(&Task{}, "http://127.0.0.1:1/x.zip", "", "", "php", name, "x"); err == nil || !strings.Contains(err.Error(), "invalid folder") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

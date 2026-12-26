@@ -244,6 +244,10 @@ func findDirWith(root, marker string) (string, error) {
 
 // installZip downloads and unpacks an archive into bin/<kind>/<name>.
 func (a *App) installZip(t *Task, u, referer, sha, kind, name, marker string) (string, error) {
+	// Both become folders in bin, and part of them can come from a request.
+	if strings.Contains(kind, "..") || strings.Contains(name, "..") || strings.ContainsAny(kind+name, `/\:`) {
+		return "", fmt.Errorf("invalid folder name %q", name)
+	}
 	file, err := a.download(t, u, referer, sha)
 	if err != nil {
 		return "", err
@@ -371,13 +375,13 @@ func (a *App) installPHP(t *Task, want, customURL string) error {
 			}
 		}
 		if u == "" {
-			if !versionRe.MatchString(want) {
+			if versionRe.FindString(want) != want || want == "" {
 				return fmt.Errorf("PHP %s is not in the current release list; enter a full version like 7.4.33 to install from the archives", want)
 			}
 			u = phpArchiveURL(want)
 		}
 	}
-	if !versionRe.MatchString(version) {
+	if version == "" || versionRe.FindString(version) != version {
 		version = versionRe.FindString(path.Base(u))
 	}
 	name := "php-" + version
