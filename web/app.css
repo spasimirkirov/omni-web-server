@@ -24,12 +24,13 @@ code, .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; f
 header { background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
 .bar { max-width: 1180px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .brand { font-weight: 700; font-size: 17px; display: flex; align-items: center; gap: 8px; }
+#version { color: var(--muted); font-weight: 500; }
 nav { display: flex; gap: 2px; flex-wrap: wrap; }
 nav button { background: none; border: 0; color: var(--muted); padding: 7px 12px; border-radius: 6px; cursor: pointer; font: inherit; }
 nav button.active { background: var(--panel-2); color: var(--text); font-weight: 600; }
 .spacer { flex: 1; }
 main { max-width: 1180px; margin: 0 auto; padding: 18px 16px 60px; }
-h2 { font-size: 15px; margin: 22px 0 10px; display: flex; align-items: center; gap: 10px; }
+h2 { font-size: 15px; margin: 22px 0 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 h2 .spacer { flex: 1; }
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
 .pad { padding: 14px 16px; }
@@ -39,6 +40,19 @@ h2 .spacer { flex: 1; }
 .svc .name { font-weight: 600; font-size: 15px; }
 .svc .meta { color: var(--muted); font-size: 12.5px; }
 .svc .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.svc-line { display: grid; grid-template-columns: 210px 90px minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 8px 12px; min-height: 46px; border-bottom: 1px solid var(--border); }
+.svc-line:last-child { border-bottom: 0; }
+.svc-line .who { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.svc-line .ver, .svc-line .info { color: var(--muted); font-size: 12.5px; }
+.svc-line .ver { font-variant-numeric: tabular-nums; }
+.svc-line .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.svc-line > .notice, .svc-line > .err { grid-column: 1 / -1; margin: 4px 0; }
+@media (max-width: 900px) {
+  .svc-line { grid-template-columns: 210px minmax(0, 1fr) auto; }
+  .svc-line .info { grid-column: 1 / 3; grid-row: 2; padding-left: 17px; }
+  .svc-line .info:empty { display: none; }
+  .svc-line .actions { grid-column: 3; grid-row: 1 / 3; }
+}
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--off); flex: none; }
 .dot.running { background: var(--ok); }
 .dot.starting, .dot.restarting, .dot.stopping { background: var(--warn); }

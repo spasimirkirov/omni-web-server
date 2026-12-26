@@ -274,6 +274,9 @@ fn main() {
         )
         .manage(Server::default())
         .setup(|app| {
+            if let Some(w) = app.get_webview_window("main") {
+                w.set_title(concat!("Omni Web Server - ", env!("CARGO_PKG_VERSION")))?;
+            }
             let handle = app.handle().clone();
             std::thread::spawn(move || close_with_server(handle));
             Ok(())

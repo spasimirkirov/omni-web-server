@@ -132,7 +132,7 @@ echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0]
         Write-Host '--- window'
         $env:OMNI_OWS = $Ows; $env:OMNI_ROOT = $Root
         $window = Start-Process $Desktop -PassThru
-        WaitFor 'the window opens' 30 { $window.Refresh(); $window.MainWindowTitle -eq 'Omni Web Server' }
+        WaitFor 'the window opens' 30 { $window.Refresh(); $window.MainWindowTitle -like 'Omni Web Server - *' }
         Start-Sleep 3
     }
 

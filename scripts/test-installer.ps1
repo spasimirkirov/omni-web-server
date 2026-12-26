@@ -56,7 +56,7 @@ try {
     Write-Host '--- window'
     Start-Process "$dir\OmniDesktop.exe"
     WaitFor 'the window started the server' { Running }
-    WaitFor 'the window is visible' { (Get-Process OmniDesktop -ErrorAction SilentlyContinue).MainWindowTitle -eq 'Omni Web Server' }
+    WaitFor 'the window is visible' { (Get-Process OmniDesktop -ErrorAction SilentlyContinue).MainWindowTitle -like 'Omni Web Server - *' }
     Check 'requests without the key are refused' ((Invoke-WebRequest http://localhost:8800/api/state -SkipHttpErrorCheck).StatusCode -eq 401)
     (Get-Process OmniDesktop).CloseMainWindow() | Out-Null
     WaitFor 'the window closes' { -not (Get-Process OmniDesktop -ErrorAction SilentlyContinue) }
@@ -93,7 +93,7 @@ try {
     Invoke-RestMethod "$($c.base)/api/update/install" -Method Post -Headers $h | Out-Null
     WaitFor 'the programs were replaced' { (Get-FileHash $ows -ErrorAction SilentlyContinue).Hash -eq $released -and (Get-FileHash "$dir\owsw.exe" -ErrorAction SilentlyContinue).Hash -ne $null }
     WaitFor 'the server runs again' { Running }
-    WaitFor 'a new window is open' { $w = Get-Process OmniDesktop -ErrorAction SilentlyContinue; $w -and $w.Id -ne $before -and $w.MainWindowTitle -eq 'Omni Web Server' }
+    WaitFor 'a new window is open' { $w = Get-Process OmniDesktop -ErrorAction SilentlyContinue; $w -and $w.Id -ne $before -and $w.MainWindowTitle -like 'Omni Web Server - *' }
     Check 'the settings are unchanged' ((Get-Content "$dir\omni.json" -Raw) -eq $settings)
     Check 'no desktop shortcut came back' (-not (Test-Path $desktop))
     Stop-Process $web.Id

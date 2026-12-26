@@ -3,6 +3,14 @@
 What changed for users in each version. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.9.1
+
+### Changed
+
+- The Overview tab shows the services as a compact list, one line each, instead
+  of cards.
+- The version is shown next to the name, in the window and on the taskbar.
+
 ## 1.9.0
 
 ### Added
