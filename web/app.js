@@ -75,14 +75,23 @@ function hostURL(host, plain) {
 // ---------- rendering ----------
 function renderGlobal() {
   const anyRunning = S.services.some(s => s.status.state === "running");
-  const u = S.update || {};
-  // The notice below the header has the button until "Later" hides it.
-  $("#version").innerHTML = `- ${esc(S.version)}${u.available && u.can_install && updateDismissed(u.version) ? ` <button class="btn small primary" data-act="update-install">Update to ${esc(u.version)}</button>` : ""}`;
   $("#global-actions").innerHTML = `
     ${S.platform === "windows" && !S.admin ? `<span class="badge" title="The hosts file needs administrator rights; you will get a UAC prompt when it changes.">not admin</span>` : ""}
     <button class="btn primary" data-act="start-all">${anyRunning ? "Restart all" : "Start all"}</button>
-    <button class="btn" data-act="stop-all">Stop all</button>
-    <button class="btn" data-report title="Opens a form on GitHub">Report a problem</button>`;
+    <button class="btn" data-act="stop-all">Stop all</button>`;
+  renderFooter();
+}
+
+function renderFooter() {
+  const u = !offline && S && S.update || {};
+  const all = !offline && S ? S.services.filter(s => s.installed) : [];
+  const on = all.filter(s => s.status.state === "running").length;
+  const failed = all.some(s => s.status.state === "failed");
+  const text = offline || !S ? "Omni Web Server is not running" : !all.length ? "No services installed" : on === all.length ? "All services are running" : on ? `${on} of ${all.length} services are running` : "All services are stopped";
+  // The notice at the top has the update button until "Later" hides it.
+  $("#footer").innerHTML = `<span class="dot ${failed ? "failed" : on ? "running" : ""}"></span><span>${text}</span><span class="spacer"></span>
+    ${u.available && u.can_install && updateDismissed(u.version) ? `<button class="btn small primary" data-act="update-install">Update to ${esc(u.version)}</button>` : ""}
+    <button class="link" data-report title="Opens a form on GitHub">Report a problem</button>`;
 }
 
 function updateDismissed(v) { try { return localStorage.getItem("omni-update-later") === v; } catch (e) { return false; } }
@@ -700,6 +709,7 @@ async function refresh(force) {
   } catch (e) {
     shown = "";
     offline = !!native && !!e.offline;
+    if (offline) renderFooter();
     $("#notices").innerHTML = offline
       ? `<div class="notice error row"><span>Omni Web Server is not running.</span><span class="spacer"></span><button class="btn small" data-report>Report a problem</button><button class="btn small primary" data-act="connect">Start it</button></div>`
       : `<div class="notice error">Cannot reach Omni Web Server: ${esc(e.message)}</div>`;

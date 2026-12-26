@@ -11,7 +11,7 @@ ManifestDPIAware true
 SetCompressor /SOLID lzma
 
 !ifndef VERSION
-  !define VERSION "1.9.1"
+  !define VERSION "1.9.2"
 !endif
 !ifndef SRCDIR
   !define SRCDIR "..\dist\OmniWebServer"

@@ -3,6 +3,15 @@
 What changed for users in each version. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.9.2
+
+### Changed
+
+- The version is shown only in the title of the window, no longer next to the
+  name inside it.
+- A thin footer stays at the bottom of the window. It shows whether the services
+  are running and has **Report a problem**, which was in the header.
+
 ## 1.9.1
 
 ### Added
