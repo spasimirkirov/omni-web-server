@@ -237,6 +237,9 @@ func (a *App) installPECL(t *Task, minor, name string, enable bool) error {
 	if !exists(src) {
 		return errors.New(dll + " not found in the downloaded archive")
 	}
+	if strings.Contains(dll, "..") || strings.ContainsAny(dll, `/\:`) {
+		return fmt.Errorf("invalid file name %q", dll)
+	}
 	target := filepath.Join(a.phpExtDir(p), dll)
 	if exists(target) {
 		// A running PHP keeps the loaded DLL open: Windows cannot overwrite it
