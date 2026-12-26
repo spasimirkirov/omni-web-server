@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -22,7 +21,7 @@ type updatable struct {
 	version func(*Config) string // installed
 	marker  string               // file that shows where the program is inside the zip
 	referer string
-	find    func() (u string, err error) // newest build; its version is part of the address
+	find    func() (build, error) // newest build; its version is part of the address
 	start   func() error
 	stop    func() error
 	get     func(*Config) any // the part of the config that says where it is
@@ -45,7 +44,7 @@ func (a *App) updatables() map[string]updatable {
 				return cached("apache", bin, func() string { return binVersion(bin, apacheVersionRe, "-v") })
 			},
 			marker: "bin/" + exeName("httpd"), referer: "https://www.apachelounge.com/download/",
-			find: latestApacheURL, start: a.StartWeb, stop: a.apache.Stop,
+			find: latestApache, start: a.StartWeb, stop: a.apache.Stop,
 			get:   func(c *Config) any { return c.Apache },
 			set:   func(c *Config, v any) { c.Apache = v.(ApacheConfig) },
 			moved: func(dir string) any { return ApacheConfig{Dir: dir} },
@@ -56,7 +55,7 @@ func (a *App) updatables() map[string]updatable {
 				bin := a.mailpitBin(c)
 				return cached("mailpit", bin, func() string { return binVersion(bin, mailpitVersionRe, "version") })
 			},
-			marker: exeName("mailpit"), find: latestMailpitURL, start: a.mailpit.Start, stop: a.mailpit.Stop,
+			marker: exeName("mailpit"), find: latestMailpit, start: a.mailpit.Start, stop: a.mailpit.Stop,
 			get:   func(c *Config) any { return [2]string{c.Mailpit.Dir, c.Mailpit.Bin} },
 			set:   func(c *Config, v any) { p := v.([2]string); c.Mailpit.Dir, c.Mailpit.Bin = p[0], p[1] },
 			moved: func(dir string) any { return [2]string{dir, ""} },
@@ -67,30 +66,12 @@ func (a *App) updatables() map[string]updatable {
 				bin := a.redisBin(c)
 				return cached("redis", bin, func() string { return binVersion(bin, redisVersionRe, "--version") })
 			},
-			marker: exeName("redis-server"), find: latestRedisURL, start: a.redis.Start, stop: a.redis.Stop,
+			marker: exeName("redis-server"), find: latestRedis, start: a.redis.Start, stop: a.redis.Stop,
 			get:   func(c *Config) any { return [2]string{c.Redis.Dir, c.Redis.Bin} },
 			set:   func(c *Config, v any) { p := v.([2]string); c.Redis.Dir, c.Redis.Bin = p[0], p[1] },
 			moved: func(dir string) any { return [2]string{dir, ""} },
 		},
 	}
-}
-
-// latestMailpitURL is the newest Windows build, with its version in the address.
-func latestMailpitURL() (string, error) {
-	body, err := fetchText("https://api.github.com/repos/axllent/mailpit/releases/latest")
-	if err != nil {
-		return "", err
-	}
-	var rel struct {
-		Tag string `json:"tag_name"`
-	}
-	if err := json.Unmarshal([]byte(body), &rel); err != nil {
-		return "", err
-	}
-	if versionRe.FindString(rel.Tag) == "" {
-		return "", fmt.Errorf("unexpected Mailpit release %q", rel.Tag)
-	}
-	return "https://github.com/axllent/mailpit/releases/download/" + rel.Tag + "/mailpit-windows-amd64.zip", nil
 }
 
 // versionInURL prefers the file name: a folder may carry another number.
@@ -113,13 +94,13 @@ func (a *App) refreshLatest() {
 		if !a.ownInstall(name, s.bin(cfg)) {
 			continue
 		}
-		u, err := s.find()
+		b, err := s.find()
 		if err != nil {
 			a.log.Printf("looking for a newer %s: %v", s.title, err)
 			continue
 		}
 		a.mu.Lock()
-		a.latest[name] = u
+		a.latest[name] = b
 		a.mu.Unlock()
 	}
 }
@@ -130,28 +111,28 @@ func (a *App) ownInstall(kind, bin string) bool {
 		strings.HasPrefix(strings.ToLower(filepath.Clean(bin)), strings.ToLower(a.path("bin", kind)+string(os.PathSeparator)))
 }
 
-// serviceUpdate is the newer version to offer and where it is, "" when there is none.
-func (a *App) serviceUpdate(name string, cfg *Config) (version, u string) {
+// serviceUpdate is the newer version to offer and its download, "" when there is none.
+func (a *App) serviceUpdate(name string, cfg *Config) (version string, b build) {
 	a.mu.Lock()
-	u = a.latest[name]
+	b = a.latest[name]
 	a.mu.Unlock()
-	if u == "" {
-		return "", ""
+	if b.url == "" {
+		return "", b
 	}
 	s := a.updatables()[name]
 	cur := s.version(cfg)
-	version = versionInURL(u)
+	version = versionInURL(b.url)
 	if cur == "" || version == "" || compareVersions(version, cur) <= 0 || !a.ownInstall(name, s.bin(cfg)) {
-		return "", ""
+		return "", b
 	}
-	return version, u
+	return version, b
 }
 
 func (a *App) updateService(t *Task, name string) error {
 	s := a.updatables()[name]
 	cfg := a.config()
 	from := s.version(cfg)
-	to, u := a.serviceUpdate(name, cfg)
+	to, b := a.serviceUpdate(name, cfg)
 	if to == "" {
 		return fmt.Errorf("%s has no update", s.title)
 	}
@@ -176,7 +157,7 @@ func (a *App) updateService(t *Task, name string) error {
 	}
 	var dir string
 	if err := step(0, func() (err error) {
-		dir, err = a.installZip(t, u, s.referer, "", name, folder, s.marker)
+		dir, err = a.installZip(t, b.url, s.referer, b.sha, name, folder, s.marker)
 		return err
 	}); err != nil {
 		return err

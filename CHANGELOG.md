@@ -21,6 +21,9 @@ What changed for users in each version. Versions follow
 
 - Saving a setting no longer fails with "Access is denied" when another program,
   such as an antivirus, reads the file at that moment.
+- **Update now** waits for other work, such as a database update, instead of
+  cutting it off.
+- Downloads of Redis and Mailpit are checked against their SHA-256.
 
 ## 1.9.0
 

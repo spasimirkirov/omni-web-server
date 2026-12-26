@@ -181,6 +181,21 @@ func (m *TaskManager) List() []TaskView {
 	return out
 }
 
+// Running is the title of a task that has not ended yet, "" when there is none.
+func (m *TaskManager) Running() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.tasks {
+		t.mu.Lock()
+		title, busy := t.Title, t.Status == "running"
+		t.mu.Unlock()
+		if busy {
+			return title
+		}
+	}
+	return ""
+}
+
 func (m *TaskManager) Busy(title string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
