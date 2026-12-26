@@ -112,6 +112,20 @@ func hasIPv6Loopback() bool {
 	return true
 }
 
+// lanAddress is the address other devices use for this PC. Dialing UDP sends
+// nothing; it only asks the system which address it would use.
+func lanAddress(cfg *Config) string {
+	if !cfg.LANAccess {
+		return ""
+	}
+	c, err := net.Dial("udp4", "192.0.2.1:9")
+	if err != nil {
+		return ""
+	}
+	defer c.Close()
+	return c.LocalAddr().(*net.UDPAddr).IP.String()
+}
+
 // loopbackAddrs is "127.0.0.1" plus "::1" when available, joined by sep.
 func loopbackAddrs(sep string) string {
 	if hasIPv6Loopback() {

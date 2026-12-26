@@ -32,6 +32,8 @@ type Config struct {
 	SSL       bool   `json:"ssl"`
 	HTTPSPort int    `json:"https_port"`
 	HostsFile string `json:"hosts_file,omitempty"`
+	// LANAccess lets phones and other PCs on the network open the sites.
+	LANAccess bool `json:"lan_access,omitempty"`
 	// Autostart starts Apache/PHP/MySQL when the dashboard starts.
 	Autostart   bool `json:"autostart"`
 	OpenBrowser bool `json:"open_browser"`

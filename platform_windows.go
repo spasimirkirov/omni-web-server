@@ -157,6 +157,17 @@ func cmdRunSetup(root string, args []string) error {
 	return startElevatedLine(args[0], strings.Join(setup, " ")+" /D="+root, window)
 }
 
+// freeBytes is the free space on the drive of dir (0 when unknown).
+func freeBytes(dir string) int64 {
+	p, err := syscall.UTF16PtrFromString(dir)
+	if err != nil {
+		return 0
+	}
+	var free int64
+	kernel32.NewProc("GetDiskFreeSpaceExW").Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&free)), 0, 0)
+	return free
+}
+
 // systemVersion is for problem reports: "Windows 11 (build 26300)".
 func systemVersion() string {
 	var v struct {

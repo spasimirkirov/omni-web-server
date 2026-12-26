@@ -3,6 +3,20 @@
 What changed for users in each version. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.9.0
+
+### Added
+
+- **Update MySQL and MariaDB** from the Overview tab. Your data is copied to the
+  `backups` folder first; if the new version does not start, the old one comes
+  back with your data.
+
+### Changed
+
+- **Your sites are open to this PC only.** Until now other devices on the network
+  could reach them, Adminer included, when Windows Firewall allowed it. To test
+  on a phone, turn on **Settings → Other devices**.
+
 ## 1.8.0
 
 ### Added

@@ -214,8 +214,9 @@ certificate. This includes one level of subdomains, such as
 - **Laravel:** set `APP_URL=https://blog.test` (or click **Fix APP_URL** on
   the Overview tab). PHP receives `HTTPS=on`, so
   `url()` and `asset()` generate `https://` links.
-- **Phones and other devices:** click **Download CA** and install the
-  certificate on the device.
+- **Phones and other devices:** turn on **Settings → Other devices** (off by
+  default: only this PC can open your sites), then click **Download CA** and
+  install the certificate on the device.
 - **The CA's private key** is `etc\ssl\omni-ca.key`. Anyone who has it can
   create certificates that your PC trusts, so never share or commit it.
 
@@ -437,7 +438,7 @@ the window and uninstalls it (`scripts/test-installer.ps1`).
 
 ```sh
 go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon logo.png --manifest cli \
-  --product-name "Omni Web Server" --product-version 1.8.0 --file-version 1.8.0.0 \
+  --product-name "Omni Web Server" --product-version 1.9.0 --file-version 1.9.0.0 \
   --file-description "Omni Web Server - Apache, PHP, MySQL for Windows" \
   --copyright "Omni Web Server" --original-filename ows.exe
 ```
@@ -456,7 +457,9 @@ your projects, databases, settings or anything that identifies you. As with any
 download, the servers below see your IP address and the name of the program.
 
 - **By itself, only to look for new versions:** once a day it asks GitHub
-  (`api.github.com`) for its own releases and `windows.php.net` for PHP releases;
+  (`api.github.com`) for its own releases and `windows.php.net` for PHP releases, and
+  `endoflife.date` and `dev.mysql.com` (or `downloads.mariadb.org`) for the
+  database server;
   while the window is open and Composer is installed, it asks `getcomposer.org`
   for the newest Composer. Turn all of this off in the installer (**Check for
   updates once a day**) or later under **Settings → Updates**.

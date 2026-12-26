@@ -53,10 +53,37 @@ function Stopped { cmd /c "`"$Ows`" --root `"$Root`" connect --no-start >nul 2>&
 function Up { $s = try { Api '/api/state' } catch { $null }; $s -and -not ($s.services | Where-Object { $_.installed -and $_.status.state -ne 'running' }) -and ($s.services | Where-Object installed) }
 function Serve { $script:server = Start-Process $Ows "--root `"$Root`" serve --no-browser" -PassThru -WindowStyle Hidden }
 function Site { try { (Invoke-WebRequest "http://127.0.0.1:$http/" -Headers @{ Host = 'shop.test' } -UseBasicParsing -TimeoutSec 10).Content } catch { "$_" } }
+# The page adds one row per visit, so the number also proves that no data is lost.
+$script:visits = 0
+function Visit([string]$what) { $script:visits++; WaitFor "$what (visit $visits)" 30 { (Site) -eq "visits=$visits" } }
+function Post([string]$path, $body) {
+    $c = cmd /c "`"$Ows`" --root `"$Root`" connect --no-start 2>nul" | ConvertFrom-Json
+    Invoke-RestMethod "$($c.base)$path" -Method Post -ContentType 'application/json' -Body ($body | ConvertTo-Json -Compress) -Headers @{ 'X-Omni-Token' = $c.token }
+}
+function MySQL { (Api '/api/state').services | Where-Object name -eq 'mysql' }
+function UpdateMySQL([string]$expect) {
+    $id = (Post '/api/install' @{ component = 'mysqlupdate' }).id
+    WaitFor "the update ends: $expect" 240 { $script:task = Api "/api/tasks/$id"; $task.status -ne 'running' }
+    Write-Host "     $($task.message) $($task.error)"
+    Check "the update ended with $expect" ($task.status -eq $expect)
+    WaitFor 'all services run' 60 { Up }
+}
+function Exposed([string]$name) {
+    @(Get-NetTCPConnection -State Listen -LocalAddress '0.0.0.0', '::' -ErrorAction SilentlyContinue | ForEach-Object {
+        $p = (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Path
+        if ($p -and $p.StartsWith($Root, 'OrdinalIgnoreCase') -and $p -like "*$name*") { "$(Split-Path $p -Leaf):$($_.LocalPort)" } })
+}
 function CleanStops { @(Select-String -Path "$Root\logs\mysql*.log" -Pattern 'Shutdown complete').Count }
 
 $server = $null; $window = $null
 try {
+    Write-Host '--- an older MySQL'
+    $old = '8.4.6'
+    New-Item -ItemType Directory -Force "$Root\bin\mysql" | Out-Null
+    curl.exe -sSfL -o "$Root\mysql.zip" "https://cdn.mysql.com/archives/mysql-8.4/mysql-$old-winx64.zip"
+    tar.exe -xf "$Root\mysql.zip" -C "$Root\bin\mysql"
+    Rename-Item "$Root\bin\mysql\mysql-$old-winx64" "mysql-$old"
+    Remove-Item "$Root\mysql.zip"
     & $Ows --root $Root init --install 'apache,php,mysql,redis,mailpit' --path off --admin off --updates off
     $c = Get-Content "$Root\omni.json" -Raw | ConvertFrom-Json
     $c.dashboard_port = 18800; $c.http_port = $http; $c.mysql.port = 13306; $c.redis.port = 16379
@@ -75,18 +102,31 @@ echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0]
 "@
 
     Write-Host '--- first start: downloads'
+    $env:OMNI_TEST_FAIL_MYSQL = '1'
     Serve
+    Remove-Item Env:OMNI_TEST_FAIL_MYSQL
     WaitFor 'everything is downloaded and installed' 600 { -not ((Get-Content "$Root\omni.json" -Raw) -match 'pending_installs') }
     $installed = (Api '/api/state').services | Where-Object installed | ForEach-Object name
     foreach ($s in 'apache', 'mysql', 'redis', 'mailpit') { Check "$s is installed" ($installed -contains $s) }
     WaitFor 'all services run' 90 { Up }
-    WaitFor 'the PHP site writes to MySQL' 20 { (Site) -eq 'visits=1' }
+    Visit 'the PHP site writes to MySQL'
 
-    # Apache is reachable from phones and other PCs on purpose (README, HTTPS); nothing else is.
-    $open = @(Get-NetTCPConnection -State Listen -LocalAddress '0.0.0.0', '::' -ErrorAction SilentlyContinue | Where-Object {
-        $p = (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Path
-        $p -and $p.StartsWith($Root, 'OrdinalIgnoreCase') -and $p -notlike '*httpd.exe' } | ForEach-Object { "$((Get-Process -Id $_.OwningProcess).Name):$($_.LocalPort)" })
-    Check "only Apache listens on the network $open" ($open.Count -eq 0)
+    $open = Exposed ''
+    Check "nothing listens on the network $open" ($open.Count -eq 0)
+    Post '/api/settings' @{ lan_access = $true } | Out-Null
+    WaitFor 'Other devices on: Apache listens on the network' 30 { (Exposed 'httpd').Count -gt 0 }
+    Visit 'the site works'
+    Post '/api/settings' @{ lan_access = $false } | Out-Null
+    WaitFor 'Other devices off: it no longer does' 30 { (Exposed '').Count -eq 0 }
+    Visit 'the site works'
+
+    Write-Host '--- a MySQL update that fails'
+    Post '/api/update/check' @{} | Out-Null
+    $new = (MySQL).update
+    Check "MySQL $old is offered an update: $new" ((MySQL).version -eq $old -and [version]$new -gt [version]$old)
+    UpdateMySQL 'error'
+    Check "MySQL $old is back" ((MySQL).version -eq $old)
+    Visit 'the data is still there'
 
     if ($Desktop) {
         Write-Host '--- window'
@@ -105,7 +145,14 @@ echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0]
     Check 'the first server has ended' $server.HasExited
     Check 'MySQL was closed cleanly' ((CleanStops) -gt $before)
     WaitFor 'started again right after quitting' 90 { Up }
-    WaitFor 'the data is still there' 20 { (Site) -eq 'visits=2' }
+    Visit 'the data is still there'
+
+    Write-Host '--- MySQL update'
+    Post '/api/update/check' @{} | Out-Null
+    UpdateMySQL 'done'
+    Check "MySQL is $new now" ((MySQL).version -eq $new -and -not (MySQL).update)
+    Check 'the backup is there' (@(Get-ChildItem "$Root\backups\mysql-$old-*" -Directory | Where-Object { Test-Path "$($_.FullName)\ibdata1" }).Count -eq 1)
+    Visit 'the data is still there'
     Quit
     WaitFor 'stopped' 30 { Stopped }
 
@@ -121,7 +168,7 @@ echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0]
     Check 'the server ended' ($server.WaitForExit(5000))
     Serve
     WaitFor 'all services run after it' 90 { Up }
-    WaitFor 'the data is still there' 20 { (Site) -eq 'visits=3' }
+    Visit 'the data is still there'
 } catch {
     Write-Host "::error::$_"
     Write-Host "site: $(Site)"

@@ -609,56 +609,66 @@ func (a *App) installMySQL(t *Task, flavor, customURL string) error {
 	if runtime.GOOS != "windows" && customURL == "" {
 		return errors.New("automatic MySQL downloads are Windows builds; on Linux install mysql-server or mariadb-server with your package manager")
 	}
-	if a.mysql.Running() {
+	if a.mysql.Running() || a.mysqlHold.Load() {
 		return errors.New("stop MySQL before installing a new server")
 	}
-	marker := "bin/" + exeName("mysqld")
 	var dir string
 	var err error
-	switch {
-	case customURL != "":
+	if customURL != "" {
 		version := versionRe.FindString(path.Base(customURL))
 		if strings.Contains(strings.ToLower(customURL), "mariadb") {
 			flavor = "mariadb"
 		}
-		dir, err = a.installZip(t, customURL, "", "", "mysql", flavor+"-"+version, marker)
-	case flavor == "mariadb":
-		t.Set("Looking up MariaDB releases", -1)
-		u, sha, version, lerr := mariadbLatest("11.4")
-		if lerr != nil {
-			return lerr
-		}
-		dir, err = a.installZip(t, u, "", sha, "mysql", "mariadb-"+version, marker)
-	default:
-		flavor = "mysql"
-		t.Set("Looking up MySQL releases", -1)
-		versions := []string{latestMySQLVersion()}
-		if versions[0] != fallbackMySQL {
-			versions = append(versions, fallbackMySQL)
-		}
-		err = errors.New("no download URL worked")
-	download:
-		for _, version := range versions {
-			for _, u := range mysqlURLs(version) {
-				if dir, err = a.installZip(t, u, "", "", "mysql", "mysql-"+version, marker); err == nil {
-					break download
-				}
-				a.log.Printf("mysql download %s: %v", u, err)
-			}
-		}
+		dir, err = a.installZip(t, customURL, "", "", "mysql", flavor+"-"+version, mysqlMarker())
+	} else {
+		dir, _, err = a.downloadMySQL(t, flavor, map[string]string{"mariadb": "11.4"}[flavor], "")
 	}
 	if err != nil {
 		return err
 	}
-	a.mu.Lock()
-	delete(a.versions, "mysql")
-	a.mu.Unlock()
+	defer a.forgetVersion("mysql")
 	return a.update(func(c *Config) error {
 		c.MySQL.Dir = a.rel(dir)
 		c.MySQL.Bin = ""
 		c.MySQL.Flavor = flavor
 		return nil
 	})
+}
+
+func mysqlMarker() string { return "bin/" + exeName("mysqld") }
+
+// downloadMySQL unpacks the newest MySQL 8.4 or MariaDB of a series into bin/mysql
+// without using it yet. With newerThan, that version or an older one is an error.
+func (a *App) downloadMySQL(t *Task, flavor, series, newerThan string) (dir, version string, err error) {
+	t.Set("Looking up releases", -1)
+	if flavor == "mariadb" {
+		u, sha, version, err := mariadbLatest(series)
+		if err != nil {
+			return "", "", err
+		}
+		if newerThan != "" && compareVersions(version, newerThan) <= 0 {
+			return "", "", fmt.Errorf("%s is the newest version", newerThan)
+		}
+		dir, err := a.installZip(t, u, "", sha, "mysql", "mariadb-"+version, mysqlMarker())
+		return dir, version, err
+	}
+	versions := []string{latestMySQLVersion()}
+	if versions[0] != fallbackMySQL {
+		versions = append(versions, fallbackMySQL)
+	}
+	err = fmt.Errorf("no newer version can be downloaded")
+	for _, version := range versions {
+		if newerThan != "" && compareVersions(version, newerThan) <= 0 {
+			continue
+		}
+		for _, u := range mysqlURLs(version) {
+			if dir, err = a.installZip(t, u, "", "", "mysql", "mysql-"+version, mysqlMarker()); err == nil {
+				return dir, version, nil
+			}
+			a.log.Printf("mysql download %s: %v", u, err)
+		}
+	}
+	return "", "", err
 }
 
 // installAdminer drops Adminer into www/adminer so it is served at adminer.<tld>.

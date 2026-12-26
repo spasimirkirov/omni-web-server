@@ -11,7 +11,7 @@ ManifestDPIAware true
 SetCompressor /SOLID lzma
 
 !ifndef VERSION
-  !define VERSION "1.8.0"
+  !define VERSION "1.9.0"
 !endif
 !ifndef SRCDIR
   !define SRCDIR "..\dist\OmniWebServer"
@@ -160,8 +160,8 @@ LangString DescAdmin ${LANG_ENGLISH} "The server starts as administrator: one Wi
 LangString DescAdmin ${LANG_BULGARIAN} "Сървърът се стартира като администратор: един въпрос от Windows при стартиране и без допълнителни за hosts/DNS."
 LangString DescDesktop ${LANG_ENGLISH} "Desktop shortcut."
 LangString DescDesktop ${LANG_BULGARIAN} "Пряк път на работния плот."
-LangString DescUpdates ${LANG_ENGLISH} "Asks GitHub, windows.php.net and getcomposer.org for new versions. Nothing about you or your projects is sent, and nothing is installed by itself."
-LangString DescUpdates ${LANG_BULGARIAN} "Пита GitHub, windows.php.net и getcomposer.org за нови версии. Не изпраща нищо за вас или проектите ви и не инсталира нищо само."
+LangString DescUpdates ${LANG_ENGLISH} "Asks GitHub, windows.php.net, endoflife.date, mysql.com and getcomposer.org for new versions. Nothing about you or your projects is sent, and nothing is installed by itself."
+LangString DescUpdates ${LANG_BULGARIAN} "Пита GitHub, windows.php.net, endoflife.date, mysql.com и getcomposer.org за нови версии. Не изпраща нищо за вас или проектите ви и не инсталира нищо само."
 LangString DescAutorun ${LANG_ENGLISH} "Start Omni Web Server in the background when you sign in."
 LangString DescAutorun ${LANG_BULGARIAN} "Стартирай Omni Web Server във фонов режим при влизане в Windows."
 
