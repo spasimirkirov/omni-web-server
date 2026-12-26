@@ -11,10 +11,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-const appVersion = "1.8.0"
+const appVersion = "1.9.0"
 
 type App struct {
 	root string
@@ -54,8 +55,11 @@ type App struct {
 	conn     connection    // set once, before the dashboard is served
 	quitOnce sync.Once
 
+	mysqlHold atomic.Bool // the data folder is being copied: MySQL must not start
+
 	// guarded by mu
 	upd         UpdateView
+	mysqlLatest string                // newest release of the installed series
 	updNotified string                // version the tray balloon was shown for
 	wpURLs      map[string]wpURLCheck // WordPress home URLs read from the databases
 	wpChecking  bool

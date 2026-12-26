@@ -36,6 +36,7 @@ type apacheInput struct {
 	MimeTypes  string
 	CustomDir  string
 	Port       int
+	Loopback   []string // listen on these addresses of this PC only; nil = on every network
 	Modules    []apacheModule
 	Default    string // FastCGI address of the default PHP version
 	Vhosts     []apacheVhost
@@ -91,9 +92,16 @@ func renderApacheConf(in apacheInput) string {
 	w("ServerRoot \"%s\"", slash(in.ServerRoot))
 	w("DefaultRuntimeDir \"%s\"", slash(in.Tmp))
 	w("PidFile \"%s\"", slash(filepath.Join(in.Tmp, "httpd.pid")))
-	w("Listen %d", in.Port)
-	if in.HTTPSPort != 0 {
-		w("Listen %d", in.HTTPSPort)
+	for _, port := range []int{in.Port, in.HTTPSPort} {
+		if port == 0 {
+			continue
+		}
+		for _, addr := range in.Loopback {
+			w("Listen %s:%d", addr, port)
+		}
+		if in.Loopback == nil {
+			w("Listen %d", port)
+		}
 	}
 	w("ServerName localhost")
 	w("ServerAdmin admin@localhost")
@@ -348,6 +356,12 @@ func (a *App) buildApacheConf(cfg *Config, sites []Site, certs map[string][2]str
 		User:       usr,
 		Group:      grp,
 		LogStatic:  cfg.Tuning.LogStatic,
+	}
+	if !cfg.LANAccess {
+		in.Loopback = []string{"127.0.0.1"}
+		if hasIPv6Loopback() {
+			in.Loopback = append(in.Loopback, "[::1]")
+		}
 	}
 	in.Modules, in.HTTP2 = a.apacheModuleListH2(cfg, certs != nil)
 	if cfg.DefaultPHP != "" {

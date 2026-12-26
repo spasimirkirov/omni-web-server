@@ -128,6 +128,7 @@ function svcCard(s) {
       <div class="actions">
         ${running ? `<button class="btn" data-svc="${s.name}" data-a="restart">Restart</button><button class="btn" data-svc="${s.name}" data-a="stop">Stop</button>`
                   : `<button class="btn primary" data-svc="${s.name}" data-a="start">Start</button>`}
+        ${s.update ? `<button class="btn primary" data-mysql-update="${esc(s.update)}">Update to ${esc(s.update)}</button>` : ""}
         ${s.url && st === "running" ? `<a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener">Open inbox</a>` : ""}
         <button class="btn" data-log="${{ mysql: "mysql_error", apache: "apache_error" }[s.name] || s.name}">Log</button>
         ${s.name === "redis" && S.platform === "windows" ? (S.php || []).filter(p => !p.extensions.some(e => e.name === "redis" && !e.missing && (e.enabled || e.builtin))).map(p => `<button class="btn" data-install="phpext" data-version="${esc(p.minor)}:redis" title="Redis server is installed, but PHP ${esc(p.minor)} has no redis extension (Class &quot;Redis&quot; not found)">Add Redis extension to PHP ${esc(p.minor)}</button>`).join("") : ""}
@@ -564,6 +565,7 @@ function renderSettings() {
     <div class="panel pad"><div class="form-grid">
       ${sw("auto_vhost", "Auto vhost", "New folders in www get an enabled vhost automatically.")}
       ${sw("manage_hosts", "Manage hosts file", "Adds <code>127.0.0.1 project." + esc(st.tld) + "</code> lines to <code class=\"mono\">" + esc(S.hosts_file) + "</code>.")}
+      ${sw("lan_access", "Other devices", "Lets phones and other PCs on your network open your sites" + (st.lan_address ? ", at <code>http://" + esc(st.lan_address) + (st.http_port === 80 ? "" : ":" + st.http_port) + "/</code>" : "") + ". Off: only this PC can. Everything Apache serves becomes reachable, Adminer too, so turn it on only in networks you trust. Windows Firewall may ask.")}
       ${sw("wildcard_dns", "Wildcard DNS", "Every <code>*." + esc(st.tld) + "</code> name (also <code>api.blog." + esc(st.tld) + "</code>) resolves to this PC through Omni Web Server's built-in DNS server" + (S.platform === "windows" ? ", so the hosts file no longer needs editing." : "."))}
       ${st.wildcard_dns ? `<label>DNS status</label><div>${dnsStatusHTML()}</div>` : ""}
       <label for="s-tld">Domain suffix</label><div><input type="text" id="s-tld" value="${esc(st.tld)}" style="width:120px"><div class="hint">Projects are served at name.${esc(st.tld)}. <code>.test</code> is reserved for testing and resolves fast. <code>.local</code> is used by mDNS on Windows and can be slow for names that are not in the hosts file. Avoid real suffixes such as .dev or .app (browsers force HTTPS on them). Saving a new suffix updates vhosts, the hosts file, certificates, wildcard DNS and Apache in one go. Bookmarks are not changed. Projects whose APP_URL still uses the old suffix get a warning on the Overview tab with a Fix APP_URL button.</div></div>
@@ -609,7 +611,7 @@ function renderSettings() {
     <h2>Updates</h2>
     <div class="panel pad"><div class="form-grid">
       <label>Check for updates</label><div><label class="switch"><input type="checkbox" data-setting="check_updates" ${S.update.enabled ? "checked" : ""}><span></span></label>
-        <div class="hint">Asks GitHub once a day whether a newer version exists, windows.php.net for new PHP versions and, while this window is open, getcomposer.org for Composer. Nothing about you or your projects is sent. Nothing is installed until you choose Update now.</div></div>
+        <div class="hint">Asks GitHub once a day whether a newer version exists, windows.php.net and endoflife.date for new PHP and MySQL versions and, while this window is open, getcomposer.org for Composer. Nothing about you or your projects is sent. Nothing is installed until you choose Update now.</div></div>
       <label>Version</label><div class="row"><span class="mono small">v${esc(S.version)}</span>
         <span class="small ${S.update.error ? "err" : "muted"}">${S.update.error ? "Last check failed: " + esc(S.update.error)
           : S.update.available ? `Version ${esc(S.update.version)} is available. <a href="${esc(S.update.url)}" target="_blank" rel="noopener">${S.update.can_install ? "What's new" : "Download"}</a>`
@@ -1292,6 +1294,11 @@ document.addEventListener("click", async e => {
     if (d.tab) return showTab(d.tab);
     if (d.goto) return showTab(d.goto);
     if (d.svc) { await act("POST", `/api/services/${d.svc}/${d.a}`); return; }
+    if (d.mysqlUpdate) {
+      if (!await ask(`Update the database server to ${d.mysqlUpdate}? The databases stop for a short time while their folder is copied to the backups folder. If the new version does not start, the old one comes back with your data.`, "Update")) return;
+      const t = await act("POST", "/api/install", { component: "mysqlupdate" });
+      return taskDialog(t.id, "", () => refresh(true));
+    }
     if (d.install) return startInstall({ component: d.install, version: d.version || "" });
     if (d.share) {
       const on = d.on === "1";

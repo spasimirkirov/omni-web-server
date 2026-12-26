@@ -165,6 +165,9 @@ func (a *App) runSetup(file, sum string) error { return errors.New("the installe
 
 func cmdRunSetup(root string, args []string) error { return errors.New("the installer is for Windows") }
 
+// freeBytes matters only to the MySQL update, which is for Windows.
+func freeBytes(dir string) int64 { return 1 << 62 }
+
 func systemVersion() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
 // signalMySQLStop exists on Windows only; mysqladmin does it here.

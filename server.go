@@ -31,6 +31,7 @@ type ServiceView struct {
 	URL       string     `json:"url,omitempty"`
 	Info      string     `json:"info,omitempty"`
 	Status    ProcStatus `json:"status"`
+	Update    string     `json:"update,omitempty"` // newer version that can be installed from here
 	// RestartNeeded: the generated config changed while the service runs.
 	RestartNeeded bool `json:"restart_needed,omitempty"`
 }
@@ -111,6 +112,8 @@ type SettingsView struct {
 	AddToPath     bool   `json:"add_to_path"`
 	DNSPort       int    `json:"dns_port"`
 	SSL           bool   `json:"ssl"`
+	LANAccess     bool   `json:"lan_access"`
+	LANAddress    string `json:"lan_address,omitempty"` // of this PC, when LANAccess is on
 	HTTPSPort     int    `json:"https_port"`
 	Autostart     bool   `json:"autostart"`
 	OpenBrowser   bool   `json:"open_browser"`
@@ -197,7 +200,7 @@ func (a *App) State() StateView {
 		Settings: SettingsView{
 			DashboardPort: cfg.DashboardPort, HTTPPort: cfg.HTTPPort, MySQLPort: cfg.MySQL.Port,
 			TLD: cfg.TLD, WWWDir: a.abs(cfg.WWWDir), AutoVhost: cfg.AutoVhost, ManageHosts: cfg.ManageHosts,
-			WildcardDNS: cfg.WildcardDNS, AddToPath: cfg.AddToPath, DNSPort: cfg.DNSPort, SSL: cfg.SSL, HTTPSPort: cfg.HTTPSPort,
+			WildcardDNS: cfg.WildcardDNS, AddToPath: cfg.AddToPath, DNSPort: cfg.DNSPort, SSL: cfg.SSL, HTTPSPort: cfg.HTTPSPort, LANAccess: cfg.LANAccess, LANAddress: lanAddress(cfg),
 			Autostart: cfg.Autostart, OpenBrowser: cfg.OpenBrowser, RunAsAdmin: cfg.RunAsAdmin, DefaultPHP: cfg.DefaultPHP,
 			MySQLFlavor: cfg.MySQL.Flavor, HasRootPass: cfg.MySQL.RootPassword != "",
 			Tuning: a.tuningView(cfg),
@@ -225,7 +228,7 @@ func (a *App) State() StateView {
 	st.Services = append(st.Services, ServiceView{
 		Name: "mysql", Title: title, Installed: mysqlBin != "" && exists(mysqlBin),
 		Version: a.cachedVersion("mysql", func() string { return binVersion(mysqlBin, mysqlVersionRe, "--version") }),
-		Port:    cfg.MySQL.Port, Path: mysqlBin, Status: a.mysql.Status(),
+		Port:    cfg.MySQL.Port, Path: mysqlBin, Status: a.mysql.Status(), Update: a.mysqlUpdate(cfg),
 		RestartNeeded: a.mysql.Running() && fileDiffers(a.mysqlIniPath(), a.renderMyIni(cfg)),
 	})
 	mailpitBin := a.mailpitBin(cfg)
@@ -785,6 +788,7 @@ func (a *App) routes() http.Handler {
 		return t.View(), nil
 	}))
 	mux.HandleFunc("POST /api/update/check", handle(func(r *http.Request) (any, error) {
+		a.refreshMySQLLatest()
 		return a.checkUpdate(), nil
 	}))
 	mux.HandleFunc("POST /api/update/install", handle(func(r *http.Request) (any, error) {
@@ -1066,6 +1070,9 @@ func (a *App) startInstall(component, version, u string) (*Task, error) {
 	case "mysql", "mariadb":
 		title = "Install " + map[string]string{"mysql": "MySQL", "mariadb": "MariaDB"}[component]
 		fn = func(t *Task) error { return a.installMySQL(t, component, u) }
+	case "mysqlupdate":
+		title = "Update the database server"
+		fn = a.updateMySQL
 	case "adminer":
 		title = "Install Adminer"
 		fn = func(t *Task) error { return a.installAdminer(t) }
@@ -1134,6 +1141,8 @@ func (a *App) updateSettings(body map[string]json.RawMessage) error {
 				err = json.Unmarshal(raw, &c.WildcardDNS)
 			case "ssl":
 				err = json.Unmarshal(raw, &c.SSL)
+			case "lan_access":
+				err = json.Unmarshal(raw, &c.LANAccess)
 			case "autostart":
 				err = json.Unmarshal(raw, &c.Autostart)
 			case "add_to_path":

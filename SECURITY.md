@@ -23,9 +23,8 @@ These are the lines it should hold:
 - Web pages, other users of the PC and other devices must not be able to control
   the server: its API listens on `127.0.0.1` only and needs a key that is new on
   every start. Programs running under your own user account can read that key.
-- MySQL, Redis and Mailpit listen on this PC only.
-- Apache answers other devices on your network when Windows Firewall lets them
-  through, so that you can test on a phone.
+- Apache, MySQL, Redis and Mailpit listen on this PC only. **Settings → Other
+  devices** opens Apache, and with it every site, to the network.
 
 Problems in Apache, PHP, MySQL and the other installed programs belong to their
 own projects, unless the way Omni Web Server sets them up causes them.

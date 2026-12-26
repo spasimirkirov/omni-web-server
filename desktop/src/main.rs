@@ -5,7 +5,6 @@
 // The key of the server's API stays on this side: the pages never see it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -85,49 +84,79 @@ fn find_server(start: bool, window: isize) -> Result<Connection, String> {
     serde_json::from_slice(&out.stdout).map_err(|e| format!("unexpected answer from ows: {e}"))
 }
 
-fn send(c: &Connection, method: &str, path: &str, body: &Option<Value>) -> Result<ureq::Response, ureq::Error> {
-    let req = ureq::request(method, &format!("{}{}", c.base, path))
-        .set("X-Omni-Token", &c.token)
-        .timeout(Duration::from_secs(300));
-    match body {
-        Some(v) => req.set("Content-Type", "application/json").send_string(&v.to_string()),
-        None => req.call(),
+type Response = ureq::http::Response<ureq::Body>;
+
+/// Refusals (4xx, 5xx) are answers, not errors.
+fn send(c: &Connection, method: &str, path: &str, body: &Option<Value>, timeout: Option<Duration>) -> Result<Response, ureq::Error> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None) // the server is on this PC, whatever HTTP_PROXY says
+        .http_status_as_error(false)
+        .timeout_global(timeout)
+        .build()
+        .into();
+    let req = ureq::http::Request::builder()
+        .method(method)
+        .uri(format!("{}{}", c.base, path))
+        .header("X-Omni-Token", &c.token);
+    match (body, method) {
+        (None, "GET" | "DELETE") => agent.run(req.body(())?),
+        _ => {
+            let text = body.as_ref().map(Value::to_string).unwrap_or_default();
+            agent.run(req.header("Content-Type", "application/json").body(text)?)
+        }
     }
 }
 
+/// The request never arrived, so it is safe to repeat.
+fn not_connected(e: &ureq::Error) -> bool {
+    match e {
+        ureq::Error::ConnectionFailed => true,
+        ureq::Error::Io(e) => e.kind() == std::io::ErrorKind::ConnectionRefused,
+        _ => false,
+    }
+}
+
+fn read(r: Response) -> Result<Vec<u8>, ureq::Error> {
+    r.into_body().into_with_config().limit(64 << 20).read_to_vec()
+}
+
+const TIMEOUT: Option<Duration> = Some(Duration::from_secs(300));
+
 /// Sends a request. When the server was restarted since the last one (new key
 /// or port), looks it up again and retries once.
-fn request(server: &Server, method: &str, path: &str, body: Option<Value>) -> Result<ureq::Response, ApiError> {
+fn request(server: &Server, method: &str, path: &str, body: Option<Value>) -> Result<Response, ApiError> {
     if !matches!(method, "GET" | "POST" | "PATCH" | "DELETE") || !path.starts_with("/api/") {
         return Err(ApiError::refused("invalid request"));
     }
     let known = server.0.lock().unwrap().clone();
     if let Some(c) = &known {
-        match send(c, method, path, &body) {
-            Ok(r) => return Ok(r),
-            Err(ureq::Error::Status(401, _)) => {}
-            Err(ureq::Error::Status(code, r)) => return Err(refusal(code, r)),
-            // Only a refused connection is safe to repeat: the request never arrived.
-            Err(ureq::Error::Transport(t)) if t.kind() == ureq::ErrorKind::ConnectionFailed => {}
+        match send(c, method, path, &body, TIMEOUT) {
+            Ok(r) if r.status() == 401 => {}
+            Ok(r) => return accepted(r),
+            Err(e) if not_connected(&e) => {}
             Err(e) => return Err(ApiError::offline(e.to_string())),
         }
     }
     let c = find_server(false, 0).map_err(ApiError::offline)?;
     *server.0.lock().unwrap() = Some(c.clone());
-    match send(&c, method, path, &body) {
-        Ok(r) => Ok(r),
-        Err(ureq::Error::Status(code, r)) => Err(refusal(code, r)),
+    match send(&c, method, path, &body, TIMEOUT) {
+        Ok(r) => accepted(r),
         Err(e) => Err(ApiError::offline(e.to_string())),
     }
 }
 
-fn refusal(code: u16, r: ureq::Response) -> ApiError {
-    let text = r.into_string().unwrap_or_default();
+/// The answer, or the server's reason when it refused.
+fn accepted(r: Response) -> Result<Response, ApiError> {
+    if r.status().is_success() {
+        return Ok(r);
+    }
+    let code = r.status();
+    let text = String::from_utf8_lossy(&read(r).unwrap_or_default()).into_owned();
     let message = serde_json::from_str::<Value>(&text)
         .ok()
         .and_then(|v| v["error"].as_str().map(str::to_string))
         .unwrap_or_else(|| format!("{code} {}", text.trim()));
-    ApiError::refused(message)
+    Err(ApiError::refused(message))
 }
 
 /// Runs blocking work off the window's thread.
@@ -156,8 +185,8 @@ async fn connect(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
 async fn api(app: AppHandle, method: String, path: String, body: Option<Value>) -> Result<Value, ApiError> {
     blocking(move || {
         let r = request(&app.state::<Server>(), &method, &path, body)?;
-        let text = r.into_string().map_err(|e| ApiError::offline(e.to_string()))?;
-        serde_json::from_str(&text).map_err(|e| ApiError::refused(e.to_string()))
+        let text = read(r).map_err(|e| ApiError::offline(e.to_string()))?;
+        serde_json::from_slice(&text).map_err(|e| ApiError::refused(e.to_string()))
     })
     .await
 }
@@ -189,8 +218,7 @@ async fn save_ca(window: WebviewWindow) -> Result<bool, String> {
     blocking(move || {
         let server: State<Server> = window.state();
         let r = request(&server, "GET", "/api/ssl/ca.crt", None).map_err(|e| e.message)?;
-        let mut data = Vec::new();
-        r.into_reader().read_to_end(&mut data).map_err(|e| e.to_string())?;
+        let data = read(r).map_err(|e| e.to_string())?;
         let picked = window
             .dialog()
             .file()
@@ -213,8 +241,8 @@ fn close_with_server(app: AppHandle) {
     loop {
         let known = app.state::<Server>().0.lock().unwrap().clone();
         if let Some(c) = known {
-            let req = ureq::get(&format!("{}/api/quit/wait", c.base)).set("X-Omni-Token", &c.token);
-            if req.call().is_ok() {
+            // No time limit: the answer comes when the server is quit.
+            if send(&c, "GET", "/api/quit/wait", &None, None).is_ok_and(|r| r.status().is_success()) {
                 return app.exit(0);
             }
         }

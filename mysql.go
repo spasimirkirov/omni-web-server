@@ -167,6 +167,9 @@ func (a *App) mysqlCmd(cfg *Config) (*exec.Cmd, error) {
 	if bin == "" || !exists(bin) {
 		return nil, fmt.Errorf("MySQL is not installed")
 	}
+	if a.mysqlHold.Load() {
+		return nil, fmt.Errorf("MySQL is being updated; it starts again by itself")
+	}
 	if _, err := writeIfChanged(a.mysqlIniPath(), []byte(a.renderMyIni(cfg))); err != nil {
 		return nil, err
 	}

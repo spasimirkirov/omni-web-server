@@ -177,6 +177,7 @@ func (a *App) updateLoop() {
 			// "update available"; nothing is ever installed here.
 			if runtime.GOOS == "windows" {
 				_, _ = phpCatalog()
+				a.refreshMySQLLatest()
 			}
 		}
 	}
