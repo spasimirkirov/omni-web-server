@@ -815,7 +815,7 @@ function taskDialog(id, siteName, onFinish) {
       <div class="progress ${running && !t.steps ? "indet" : ""}"><div style="width:${Math.max(0, t.progress) * 100}%"></div></div>
       ${t.steps ? `<ul class="tsteps">${t.steps.map(s => `<li class="${s.status}"><span class="ico">${icon[s.status] || ""}</span>${esc(s.name)}</li>`).join("")}</ul>` : `<div class="small muted">${esc(t.message)}</div>`}
       ${t.error ? `<div class="notice error">${esc(t.error)}</div>` : ""}
-      ${t.status === "done" ? `<div class="notice info"><span><strong>Ready.</strong> ${t.url ? `Your site is at <a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.url)}</a>` : ""}</span></div>` : ""}
+      ${t.status === "done" ? `<div class="notice info"><span><strong>Ready.</strong> ${t.url ? `Your site is at <a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.url)}</a>` : (t.steps || []).some(x => x.name === t.message) ? "" : esc(t.message || "")}</span></div>` : ""}
       <details ${openLog ? "open" : ""}><summary class="small muted">Output</summary><pre class="tlog" id="task-log">${esc((t.log || []).join("\n")) || "…"}</pre></details>
       <div class="row" style="justify-content:flex-end">
         ${running ? `<span class="small muted" style="margin-right:auto">You can close this window: the work goes on in the background.</span><button class="btn" data-task-close>Run in background</button>` : ""}
