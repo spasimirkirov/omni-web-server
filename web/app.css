@@ -17,20 +17,20 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 code, .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12.5px; }
 header { background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
 .bar { max-width: 1180px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .brand { font-weight: 700; font-size: 17px; display: flex; align-items: center; gap: 8px; }
-#version { color: var(--muted); font-weight: 500; }
-#version .btn { margin-left: 4px; vertical-align: 1px; }
+footer { background: var(--panel); border-top: 1px solid var(--border); position: sticky; bottom: 0; z-index: 5; color: var(--muted); font-size: 12px; }
+footer .bar { padding: 4px 16px; min-height: 32px; gap: 8px; }
 nav { display: flex; gap: 2px; flex-wrap: wrap; }
 nav button { background: none; border: 0; color: var(--muted); padding: 7px 12px; border-radius: 6px; cursor: pointer; font: inherit; }
 nav button.active { background: var(--panel-2); color: var(--text); font-weight: 600; }
 .spacer { flex: 1; }
-main { max-width: 1180px; margin: 0 auto; padding: 18px 16px 60px; }
+main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 18px 16px 28px; flex: 1; }
 h2 { font-size: 15px; margin: 22px 0 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 h2 .spacer { flex: 1; }
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
@@ -164,7 +164,7 @@ ul.tsteps li.running .ico { border-color: var(--accent); border-top-color: trans
 @keyframes spin { to { transform: rotate(360deg); } }
 pre.tlog { margin: 0; background: var(--panel-2); border-radius: 8px; padding: 10px; font-size: 11.5px; line-height: 1.45; height: 190px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
 @media (prefers-reduced-motion: reduce) { ul.tsteps li.running .ico { animation: none; border-top-color: var(--accent); } }
-.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 8px; font-size: 13px; z-index: 50; max-width: calc(100vw - 32px); box-shadow: 0 4px 16px rgba(0,0,0,.2); }
+.toast { position: fixed; bottom: 48px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 8px; font-size: 13px; z-index: 50; max-width: calc(100vw - 32px); box-shadow: 0 4px 16px rgba(0,0,0,.2); }
 .toast.error { background: var(--err); color: #fff; }
 .empty { padding: 28px; text-align: center; color: var(--muted); }
 @media (max-width: 720px) {
