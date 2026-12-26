@@ -139,7 +139,7 @@ func (a *App) updateMySQL(t *Task) error {
 		if n, err := dirSize(backup + ".part"); err != nil || n != want {
 			return fmt.Errorf("the backup is incomplete (%d of %d bytes): %v", n, want, err)
 		}
-		return os.Rename(backup+".part", backup)
+		return renameRetry(backup+".part", backup)
 	}); err != nil {
 		_ = os.RemoveAll(backup + ".part")
 		if wasRunning {
@@ -204,18 +204,10 @@ func swapDir(data, backup string) error {
 	if err := os.RemoveAll(failed); err != nil {
 		return err
 	}
-	// Windows may hold files a moment longer than their process lives.
-	var err error
-	for i := 0; i < 20; i++ {
-		if err = os.Rename(data, failed); err == nil {
-			break
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	if err != nil {
+	if err := renameRetry(data, failed); err != nil {
 		return err
 	}
-	if err := os.Rename(backup, data); err != nil {
+	if err := renameRetry(backup, data); err != nil {
 		_ = os.Rename(failed, data)
 		return err
 	}

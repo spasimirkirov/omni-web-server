@@ -5,11 +5,22 @@ What changed for users in each version. Versions follow
 
 ## 1.9.1
 
+### Added
+
+- **Update buttons next to the versions** on the Overview tab for Apache, PHP,
+  MySQL, Mailpit and Redis. When a new Apache, Mailpit or Redis does not start,
+  the old one comes back.
+
 ### Changed
 
 - The Overview tab shows the services as a compact list, one line each, instead
   of cards.
 - The version is shown next to the name, in the window and on the taskbar.
+
+### Fixed
+
+- Saving a setting no longer fails with "Access is denied" when another program,
+  such as an antivirus, reads the file at that moment.
 
 ## 1.9.0
 

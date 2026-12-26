@@ -75,7 +75,9 @@ function hostURL(host, plain) {
 // ---------- rendering ----------
 function renderGlobal() {
   const anyRunning = S.services.some(s => s.status.state === "running");
-  $("#version").textContent = "- " + S.version;
+  const u = S.update || {};
+  // The notice below the header has the button until "Later" hides it.
+  $("#version").innerHTML = `- ${esc(S.version)}${u.available && u.can_install && updateDismissed(u.version) ? ` <button class="btn small primary" data-act="update-install">Update to ${esc(u.version)}</button>` : ""}`;
   $("#global-actions").innerHTML = `
     ${S.platform === "windows" && !S.admin ? `<span class="badge" title="The hosts file needs administrator rights; you will get a UAC prompt when it changes.">not admin</span>` : ""}
     <button class="btn primary" data-act="start-all">${anyRunning ? "Restart all" : "Start all"}</button>
@@ -107,10 +109,10 @@ function renderNotices() {
 }
 
 // One line of the services list: name and state, version, details, buttons.
-function svcLine({ dot, name, state, version, info, title, buttons, notes }) {
+function svcLine({ dot, name, state, version, update, info, title, buttons, notes }) {
   return `<div class="svc-line">
     <div class="who"><span class="dot ${esc(dot)}"></span><strong>${esc(name)}</strong><span class="state">${esc(state)}</span></div>
-    <div class="ver">${esc(version)}</div>
+    <div class="ver">${esc(version)}${update || ""}</div>
     <div class="info" title="${esc(title || "")}">${esc(info)}</div>
     <div class="actions">${buttons}</div>
     ${notes || ""}
@@ -142,8 +144,8 @@ function svcRow(s) {
     info: s.info || "port " + s.port,
     title: s.status.pid ? "PID " + s.status.pid : "",
     // Restart, Stop and Log come last, so they line up in every row.
-    buttons: `${s.update ? `<button class="btn small primary" data-mysql-update="${esc(s.update)}">Update to ${esc(s.update)}</button>` : ""}
-      ${noRedis.map(p => `<button class="btn small" data-install="phpext" data-version="${esc(p.minor)}:redis" title="Redis server is installed, but PHP ${esc(p.minor)} has no redis extension (Class &quot;Redis&quot; not found)">Add to PHP ${esc(p.minor)}</button>`).join("")}
+    update: s.update ? `<button class="btn small primary" data-svc-update="${s.name}" data-to="${esc(s.update)}">Update to ${esc(s.update)}</button>` : "",
+    buttons: `${noRedis.map(p => `<button class="btn small" data-install="phpext" data-version="${esc(p.minor)}:redis" title="Redis server is installed, but PHP ${esc(p.minor)} has no redis extension (Class &quot;Redis&quot; not found)">Add to PHP ${esc(p.minor)}</button>`).join("")}
       ${s.url && st === "running" ? `<a class="btn small" href="${esc(s.url)}" target="_blank" rel="noopener">Open inbox</a>` : ""}
       ${running ? `<button class="btn small" data-svc="${s.name}" data-a="restart">Restart</button><button class="btn small" data-svc="${s.name}" data-a="stop">Stop</button>`
                 : `<button class="btn small primary" data-svc="${s.name}" data-a="start">Start</button>`}
@@ -157,7 +159,8 @@ function phpRows() {
   if (!vs.length) return svcLine({ dot: "", name: "PHP", state: "not installed", version: "", info: "", buttons });
   return vs.map(p => svcLine({
     dot: p.running ? "running" : "", name: "PHP " + p.minor, state: p.running ? "running" : p.in_use ? "stopped" : "not in use", version: p.version, buttons,
-    info: [p.default ? "default" : "", p.in_use ? `port ${p.port} · ${p.running}/${p.workers} workers` : "", p.update ? `update ${p.update} available` : ""].filter(Boolean).join(" · "),
+    update: p.update ? `<button class="btn small primary" data-install="php" data-version="${esc(p.minor)}">Update to ${esc(p.update)}</button>` : "",
+    info: [p.default ? "default" : "", p.in_use ? `port ${p.port} · ${p.running}/${p.workers} workers` : ""].filter(Boolean).join(" · "),
     title: p.in_use ? `${p.busy} busy, ${p.queued} waiting` : "",
   })).join("");
 }
@@ -627,7 +630,7 @@ function renderSettings() {
     <h2>Updates</h2>
     <div class="panel pad"><div class="form-grid">
       <label>Check for updates</label><div><label class="switch"><input type="checkbox" data-setting="check_updates" ${S.update.enabled ? "checked" : ""}><span></span></label>
-        <div class="hint">Asks GitHub once a day whether a newer version exists, windows.php.net and endoflife.date for new PHP and MySQL versions and, while this window is open, getcomposer.org for Composer. Nothing about you or your projects is sent. Nothing is installed until you choose Update now.</div></div>
+        <div class="hint">Asks GitHub once a day whether a newer version exists, the makers of PHP, MySQL, Apache, Redis and Mailpit for theirs and, while this window is open, getcomposer.org for Composer. Nothing about you or your projects is sent. Nothing is installed until you choose Update now.</div></div>
       <label>Version</label><div class="row"><span class="mono small">v${esc(S.version)}</span>
         <span class="small ${S.update.error ? "err" : "muted"}">${S.update.error ? "Last check failed: " + esc(S.update.error)
           : S.update.available ? `Version ${esc(S.update.version)} is available. <a href="${esc(S.update.url)}" target="_blank" rel="noopener">${S.update.can_install ? "What's new" : "Download"}</a>`
@@ -1310,8 +1313,14 @@ document.addEventListener("click", async e => {
     if (d.tab) return showTab(d.tab);
     if (d.goto) return showTab(d.goto);
     if (d.svc) { await act("POST", `/api/services/${d.svc}/${d.a}`); return; }
-    if (d.mysqlUpdate) {
-      if (!await ask(`Update the database server to ${d.mysqlUpdate}? The databases stop for a short time while their folder is copied to the backups folder. If the new version does not start, the old one comes back with your data.`, "Update")) return;
+    if (d.svcUpdate && d.svcUpdate !== "mysql") {
+      const title = S.services.find(s => s.name === d.svcUpdate).title;
+      if (!await ask(`Update ${title} to ${d.to}? It stops for a few seconds. If the new version does not start, the old one comes back.`, "Update")) return;
+      const t = await act("POST", "/api/install", { component: "serviceupdate", version: d.svcUpdate });
+      return taskDialog(t.id, "", () => refresh(true));
+    }
+    if (d.svcUpdate) {
+      if (!await ask(`Update the database server to ${d.to}? The databases stop for a short time while their folder is copied to the backups folder. If the new version does not start, the old one comes back with your data.`, "Update")) return;
       const t = await act("POST", "/api/install", { component: "mysqlupdate" });
       return taskDialog(t.id, "", () => refresh(true));
     }

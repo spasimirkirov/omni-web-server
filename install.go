@@ -263,7 +263,7 @@ func (a *App) installZip(t *Task, u, referer, sha, kind, name, marker string) (s
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return "", err
 	}
-	if err := os.Rename(src, target); err != nil {
+	if err := renameRetry(src, target); err != nil {
 		return "", err
 	}
 	return target, nil

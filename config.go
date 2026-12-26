@@ -8,9 +8,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const configFile = "omni.json"
@@ -346,7 +348,20 @@ func writeFileAtomic(path string, data []byte) error {
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return renameRetry(tmp, path)
+}
+
+// renameRetry renames, and on Windows waits up to 3 s for others to let go of
+// the file: another ows that reads it, or an antivirus scan.
+func renameRetry(from, to string) error {
+	var err error
+	for i := 0; i < 60; i++ {
+		if err = os.Rename(from, to); err == nil || runtime.GOOS != "windows" || errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return err
 }
 
 // writeIfChanged writes the file only when its content differs, and reports whether it did.

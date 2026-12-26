@@ -68,6 +68,14 @@ function UpdateMySQL([string]$expect) {
     Check "the update ended with $expect" ($task.status -eq $expect)
     WaitFor 'all services run' 60 { Up }
 }
+function Svc([string]$name) { (Api '/api/state').services | Where-Object name -eq $name }
+function UpdateService([string]$name, [string]$expect) {
+    $id = (Post '/api/install' @{ component = 'serviceupdate'; version = $name }).id
+    WaitFor "the $name update ends: $expect" 120 { $script:task = Api "/api/tasks/$id"; $task.status -ne 'running' }
+    Write-Host "     $($task.message) $($task.error)"
+    Check "the $name update ended with $expect" ($task.status -eq $expect)
+    WaitFor 'all services run' 60 { Up }
+}
 function Exposed([string]$name) {
     @(Get-NetTCPConnection -State Listen -LocalAddress '0.0.0.0', '::' -ErrorAction SilentlyContinue | ForEach-Object {
         $p = (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Path
@@ -84,6 +92,11 @@ try {
     tar.exe -xf "$Root\mysql.zip" -C "$Root\bin\mysql"
     Rename-Item "$Root\bin\mysql\mysql-$old-winx64" "mysql-$old"
     Remove-Item "$Root\mysql.zip"
+    $oldMailpit = '1.31.6'
+    New-Item -ItemType Directory -Force "$Root\bin\mailpit\mailpit" | Out-Null
+    curl.exe -sSfL -o "$Root\mailpit.zip" "https://github.com/axllent/mailpit/releases/download/v$oldMailpit/mailpit-windows-amd64.zip"
+    tar.exe -xf "$Root\mailpit.zip" -C "$Root\bin\mailpit\mailpit"
+    Remove-Item "$Root\mailpit.zip"
     & $Ows --root $Root init --install 'apache,php,mysql,redis,mailpit' --path off --admin off --updates off
     $c = Get-Content "$Root\omni.json" -Raw | ConvertFrom-Json
     $c.dashboard_port = 18800; $c.http_port = $http; $c.mysql.port = 13306; $c.redis.port = 16379
@@ -128,6 +141,10 @@ echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0]
     Check "MySQL $old is back" ((MySQL).version -eq $old)
     Visit 'the data is still there'
 
+    Check "Mailpit $oldMailpit is offered an update: $((Svc 'mailpit').update)" ((Svc 'mailpit').version -eq $oldMailpit -and (Svc 'mailpit').update)
+    UpdateService 'mailpit' 'error'
+    Check "Mailpit $oldMailpit is back" ((Svc 'mailpit').version -eq $oldMailpit)
+
     if ($Desktop) {
         Write-Host '--- window'
         $env:OMNI_OWS = $Ows; $env:OMNI_ROOT = $Root
@@ -150,6 +167,8 @@ echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0]
     Write-Host '--- MySQL update'
     Post '/api/update/check' @{} | Out-Null
     UpdateMySQL 'done'
+    UpdateService 'mailpit' 'done'
+    Check "Mailpit is $((Svc 'mailpit').version) now" ([version](Svc 'mailpit').version -gt [version]$oldMailpit -and -not (Svc 'mailpit').update)
     Check "MySQL is $new now" ((MySQL).version -eq $new -and -not (MySQL).update)
     Check 'the backup is there' (@(Get-ChildItem "$Root\backups\mysql-$old-*" -Directory | Where-Object { Test-Path "$($_.FullName)\ibdata1" }).Count -eq 1)
     Visit 'the data is still there'

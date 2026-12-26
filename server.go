@@ -246,6 +246,11 @@ func (a *App) State() StateView {
 		Port:    cfg.Redis.Port, Path: redisBin, Status: a.redis.Status(),
 		RestartNeeded: a.redis.Running() && fileDiffers(a.path("etc", "redis", "redis.conf"), a.redisConfText(cfg)),
 	})
+	for i := range st.Services {
+		if v := &st.Services[i]; v.Name != "mysql" {
+			v.Update, _ = a.serviceUpdate(v.Name, cfg)
+		}
+	}
 	st.Tools = DevToolsView{NodeDefault: cfg.Node.Default}
 	if exists(a.composerPhar()) {
 		st.Tools.ComposerPath = a.composerPhar()
@@ -788,7 +793,10 @@ func (a *App) routes() http.Handler {
 		return t.View(), nil
 	}))
 	mux.HandleFunc("POST /api/update/check", handle(func(r *http.Request) (any, error) {
-		a.refreshMySQLLatest()
+		a.refreshLatest()
+		if runtime.GOOS == "windows" {
+			_, _ = phpCatalog()
+		}
 		return a.checkUpdate(), nil
 	}))
 	mux.HandleFunc("POST /api/update/install", handle(func(r *http.Request) (any, error) {
@@ -1073,6 +1081,13 @@ func (a *App) startInstall(component, version, u string) (*Task, error) {
 	case "mysqlupdate":
 		title = "Update the database server"
 		fn = a.updateMySQL
+	case "serviceupdate":
+		s, ok := a.updatables()[version]
+		if !ok {
+			return nil, badRequest("unknown service %q", version)
+		}
+		title = "Update " + s.title
+		fn = func(t *Task) error { return a.updateService(t, version) }
 	case "adminer":
 		title = "Install Adminer"
 		fn = func(t *Task) error { return a.installAdminer(t) }
