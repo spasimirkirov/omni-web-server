@@ -25,7 +25,8 @@ header { background: var(--panel); border-bottom: 1px solid var(--border); posit
 .bar { max-width: 1180px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .brand { font-weight: 700; font-size: 17px; display: flex; align-items: center; gap: 8px; }
 footer { background: var(--panel); border-top: 1px solid var(--border); position: sticky; bottom: 0; z-index: 5; color: var(--muted); font-size: 12px; }
-footer .bar { padding: 4px 16px; min-height: 32px; gap: 8px; }
+footer .bar { padding: 4px 16px; min-height: 32px; gap: 4px 14px; }
+footer .dot { margin-right: -6px; }
 nav { display: flex; gap: 2px; flex-wrap: wrap; }
 nav button { background: none; border: 0; color: var(--muted); padding: 7px 12px; border-radius: 6px; cursor: pointer; font: inherit; }
 nav button.active { background: var(--panel-2); color: var(--text); font-weight: 600; }
