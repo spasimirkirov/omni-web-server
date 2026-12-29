@@ -23,6 +23,7 @@
 > [Issues](https://github.com/spasimirkirov/omni-web-server/issues) and pull
 > requests are welcome; as I do this in my free time, an answer may take a
 > while. You are also free to fork it under the [MIT License](LICENSE).
+> If it saves you time, you can [buy me a coffee on Ko-fi](https://ko-fi.com/skirov).
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-in%20development-orange" alt="Status: in development">
@@ -438,7 +439,7 @@ the window and uninstalls it (`scripts/test-installer.ps1`).
 
 ```sh
 go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon logo.png --manifest cli \
-  --product-name "Omni Web Server" --product-version 1.9.2 --file-version 1.9.2.0 \
+  --product-name "Omni Web Server" --product-version 1.9.3 --file-version 1.9.3.0 \
   --file-description "Omni Web Server - Apache, PHP, MySQL for Windows" \
   --copyright "Omni Web Server" --original-filename ows.exe
 ```

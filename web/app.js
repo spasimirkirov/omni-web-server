@@ -91,6 +91,7 @@ function renderFooter() {
   // The notice at the top has the update button until "Later" hides it.
   $("#footer").innerHTML = `<span class="dot ${failed ? "failed" : on ? "running" : ""}"></span><span>${text}</span><span class="spacer"></span>
     ${u.available && u.can_install && updateDismissed(u.version) ? `<button class="btn small primary" data-act="update-install">Update to ${esc(u.version)}</button>` : ""}
+    <a href="https://ko-fi.com/skirov" target="_blank" rel="noopener" title="Opens ko-fi.com in your browser">Support on Ko-fi</a>
     <button class="link" data-report title="Opens a form on GitHub">Report a problem</button>`;
 }
 

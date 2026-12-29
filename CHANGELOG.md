@@ -3,6 +3,13 @@
 What changed for users in each version. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.9.3
+
+### Added
+
+- A **Support on Ko-fi** link in the footer. It opens your browser; the program
+  itself stays free, with nothing locked.
+
 ## 1.9.2
 
 ### Changed
