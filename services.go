@@ -192,6 +192,18 @@ func (a *App) discoverServices(cfg *Config) {
 			}
 		}
 	}
+	if cfg.Postgres.Dir == "" && cfg.Postgres.Bin == "" {
+		if b := a.firstBin("", a.path("bin", "postgres", "*", "bin", exeName("postgres"))); b != "" {
+			cfg.Postgres.Dir = a.rel(filepath.Dir(filepath.Dir(b)))
+		} else if runtime.GOOS != "windows" {
+			if p, err := exec.LookPath("postgres"); err == nil {
+				cfg.Postgres.Bin = p
+			}
+		}
+	}
+	if b := a.postgresBin(cfg); b != "" && !exists(b) {
+		cfg.Postgres.Dir, cfg.Postgres.Bin = "", ""
+	}
 	if b := a.mailpitBin(cfg); b != "" && !exists(b) {
 		cfg.Mailpit.Dir, cfg.Mailpit.Bin = "", ""
 	}

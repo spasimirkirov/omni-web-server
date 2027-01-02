@@ -3,6 +3,32 @@
 What changed for users in each version. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.11.0
+
+### Added
+
+- **PostgreSQL 18** next to MySQL. Install it on the Overview tab; only this PC can
+  connect, with the user `postgres` and no password. The Databases tab, the daily
+  backup, restoring and New project work with both servers, and `psql`, `pg_dump`
+  and `pg_restore` are on PATH. Also `ows install postgres`, `ows db --pgsql …` and
+  `ows new … --db-server pgsql`.
+- **Updates tab.** All updates in one place: Omni Web Server, the services, PHP,
+  Composer and the programs from the Tools tab. The number next to its name is how
+  many there are; no number means nothing to update. **Update all** installs them
+  one after another and now includes Composer and the programs.
+- **Node.js per project.** Projects with a `package.json` have a Node menu next to
+  the PHP one. The chosen version is downloaded from nodejs.org (checked by
+  SHA-256) and used by the project's terminal, queue and scheduler; the Node.js of
+  the PC stays as it is. A `.nvmrc` or `.node-version` in the project counts too.
+
+### Changed
+
+- The daily check for updates also asks winget about the programs on the Tools tab.
+- **Roomier dashboard.** The pages use the width of the window, buttons and menus
+  have the same size, every checkbox is a toggle, and each project has its menus
+  and buttons on one line, in columns, with its toggles below.
+- A project whose type is not recognised has no badge; it was shown as "php".
+
 ## 1.10.0
 
 ### Added

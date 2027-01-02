@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -437,7 +438,8 @@ type newProject struct {
 	Version  string `json:"version"`
 	Name     string `json:"name"`
 	PHP      string `json:"php"`
-	Database string `json:"database"` // empty: no database
+	Database string `json:"database"`  // empty: no database
+	DBServer string `json:"db_server"` // mysql (also "") or pgsql
 	Title    string `json:"title"`
 	Git      bool   `json:"git"` // git init + first commit
 	// WordPress admin account
@@ -500,23 +502,24 @@ func (a *App) startNewProject(p newProject) (*Task, error) {
 			}
 		}
 	}
+	db, err := a.dbServer(p.DBServer)
+	if err != nil {
+		return nil, err
+	}
 	if p.Database != "" {
-		if !tpl.Database || !dbNameRe.MatchString(p.Database) {
+		if !tpl.Database {
 			return nil, badRequest("invalid database name")
 		}
-		if !installed(a.mysqlBin(cfg)) {
-			return nil, badRequest("MySQL is not installed: install it on the Overview tab, or create the project without a database")
-		}
-		// Checked again when the database is created, in case MySQL is not up yet.
-		if a.mysql.Running() {
-			if dbs, err := a.listDatabases(cfg); err == nil && containsFold(dbs, p.Database) {
-				return nil, badRequest("a database named %s already exists: choose another name", p.Database)
-			}
+		if err := db.checkNewDatabase(p.Database); err != nil {
+			return nil, err
 		}
 	}
 	if tpl.kind == "wordpress" {
 		if p.Database == "" {
 			return nil, badRequest("WordPress needs a database")
+		}
+		if db.id != dbMySQL {
+			return nil, badRequest("WordPress works only with MySQL or MariaDB")
 		}
 		if p.AdminUser == "" || p.AdminPassword == "" || !strings.Contains(p.AdminEmail, "@") {
 			return nil, badRequest("enter the WordPress admin user, password and e-mail")
@@ -540,13 +543,13 @@ func (a *App) startNewProject(p newProject) (*Task, error) {
 	stage := filepath.Join(www, ".omni-new-"+p.Name)
 	return a.tasks.Run(title, func(t *Task) error {
 		createdDB := false
-		err := a.createProject(t, *tpl, p, stage, dir, &createdDB)
+		err := a.createProject(t, *tpl, p, db, stage, dir, &createdDB)
 		if err != nil {
 			t.Set("Cleaning up", -1)
 			_ = os.RemoveAll(stage)
 			msg := "Removed the unfinished project."
 			if createdDB {
-				_ = a.dropDatabase(a.config(), p.Database)
+				_ = db.drop(p.Database)
 				msg = "Removed the unfinished project and its database."
 			}
 			t.AddLog(msg)
@@ -560,7 +563,7 @@ type projectStep struct {
 	run  func() error
 }
 
-func (a *App) createProject(t *Task, tpl projectTemplate, p newProject, stage, dir string, createdDB *bool) error {
+func (a *App) createProject(t *Task, tpl projectTemplate, p newProject, db dbServer, stage, dir string, createdDB *bool) error {
 	cfg := a.config()
 	www := a.abs(cfg.WWWDir)
 	stageName := filepath.Base(stage)
@@ -570,14 +573,14 @@ func (a *App) createProject(t *Task, tpl projectTemplate, p newProject, stage, d
 	add := func(name string, run func() error) { plan = append(plan, projectStep{name, run}) }
 
 	if tpl.kind != "html" {
-		add("Enable the PHP "+p.PHP+" extensions "+tpl.Name+" needs", func() error { return a.ensureProjectExtensions(t, p.PHP, tpl.kind) })
+		add("Enable the PHP "+p.PHP+" extensions "+tpl.Name+" needs", func() error { return a.ensureProjectExtensions(t, p.PHP, tpl.kind, p.dbExtensions()...) })
 	}
 	if tpl.pkg != "" && !exists(a.composerPhar()) {
 		add("Install Composer", func() error { return a.installComposer(t) })
 	}
 	if p.Database != "" {
-		add("Create the MySQL database "+p.Database, func() error {
-			if err := a.createProjectDatabase(t, p.Database); err != nil {
+		add("Create the "+db.title+" database "+p.Database, func() error {
+			if err := db.createForProject(t, p.Database); err != nil {
 				return err
 			}
 			*createdDB = true
@@ -596,8 +599,11 @@ func (a *App) createProject(t *Task, tpl projectTemplate, p newProject, stage, d
 		add("Create index.php", func() error {
 			page := fmt.Sprintf("<?php\n// %s\n\necho '<h1>' . htmlspecialchars(%q) . '</h1>';\necho '<p>PHP ' . PHP_VERSION . '</p>';\n", p.Name, p.Title)
 			if p.Database != "" {
-				page += fmt.Sprintf("\n$db = new PDO('mysql:host=127.0.0.1;port=%d;dbname=%s;charset=utf8mb4', 'root', %s);\necho '<p>Connected to the database %s.</p>';\n",
-					cfg.MySQL.Port, p.Database, phpString(cfg.MySQL.RootPassword), p.Database)
+				pdo := fmt.Sprintf("'mysql:host=127.0.0.1;port=%d;dbname=%s;charset=utf8mb4', 'root', %s", cfg.MySQL.Port, p.Database, phpString(cfg.MySQL.RootPassword))
+				if db.id == dbPostgres {
+					pdo = fmt.Sprintf("'pgsql:host=127.0.0.1;port=%d;dbname=%s', 'postgres', ''", cfg.Postgres.Port, p.Database)
+				}
+				page += fmt.Sprintf("\n$db = new PDO(%s);\necho '<p>Connected to the database %s.</p>';\n", pdo, p.Database)
 			}
 			return writeNewFile(filepath.Join(stage, "index.php"), page)
 		})
@@ -612,7 +618,11 @@ func (a *App) createProject(t *Task, tpl projectTemplate, p newProject, stage, d
 	}
 	if tpl.kind == "symfony" && p.Database != "" {
 		add("Set DATABASE_URL in .env.local", func() error {
-			return setEnvValues(filepath.Join(stage, ".env.local"), map[string]string{"DATABASE_URL": a.symfonyDatabaseURL(p.Database)})
+			dsn := a.symfonyDatabaseURL(p.Database)
+			if db.id == dbPostgres {
+				dsn = a.postgresDSN(cfg, p.Database)
+			}
+			return setEnvValues(filepath.Join(stage, ".env.local"), map[string]string{"DATABASE_URL": dsn})
 		})
 	}
 	if tpl.kind == "laravel" {
@@ -620,7 +630,7 @@ func (a *App) createProject(t *Task, tpl projectTemplate, p newProject, stage, d
 		if p.Database != "" {
 			what = "app name, URL, database, Mailpit"
 		}
-		add("Configure .env ("+what+")", func() error { return a.configureLaravel(p, stage) })
+		add("Configure .env ("+what+")", func() error { return a.configureLaravel(p, db, stage) })
 		if p.Database != "" {
 			add("Run the database migrations", func() error { return a.artisan(t, p.PHP, stage, "migrate", "--force") })
 		}
@@ -728,13 +738,26 @@ func (a *App) gitInit(t *Task, dir string) error {
 }
 
 // ensureProjectExtensions switches on the PHP extensions a template needs.
-func (a *App) ensureProjectExtensions(t *Task, minor, kind string) error {
+func (a *App) ensureProjectExtensions(t *Task, minor, kind string, more ...string) error {
 	need := map[string][]string{
 		"laravel":   {"curl", "fileinfo", "mbstring", "openssl", "pdo_mysql", "pdo_sqlite", "sqlite3", "zip"},
 		"symfony":   {"curl", "intl", "mbstring", "openssl", "pdo_mysql", "zip"},
 		"wordpress": {"curl", "exif", "fileinfo", "gd", "mbstring", "mysqli", "openssl", "zip"},
 		"php":       {"mbstring", "openssl", "pdo_mysql"},
 	}[kind]
+	return a.enableExtensions(t, minor, append(need, more...)...)
+}
+
+// dbExtensions are the PHP extensions of a database other than MySQL.
+func (p newProject) dbExtensions() []string {
+	if p.Database != "" && p.DBServer == dbPostgres {
+		return []string{"pdo_pgsql", "pgsql"}
+	}
+	return nil
+}
+
+// enableExtensions switches on those that this PHP version has and that are off.
+func (a *App) enableExtensions(t *Task, minor string, need ...string) error {
 	var added []string
 	err := a.update(func(c *Config) error {
 		p, ok := c.PHP[minor]
@@ -756,27 +779,6 @@ func (a *App) ensureProjectExtensions(t *Task, minor, kind string) error {
 	}
 	t.Set("Enabling PHP extensions: "+strings.Join(added, ", "), -1)
 	return a.Apply(false)
-}
-
-func (a *App) createProjectDatabase(t *Task, name string) error {
-	cfg := a.config()
-	if !a.mysql.Running() {
-		t.Set("Starting MySQL", -1)
-		if err := a.StartMySQL(); err != nil {
-			return fmt.Errorf("starting MySQL: %v", err)
-		}
-	}
-	dbs, err := a.listDatabases(cfg)
-	if err != nil {
-		return err
-	}
-	for _, d := range dbs {
-		if strings.EqualFold(d, name) {
-			return fmt.Errorf("the database %s already exists: choose another name", name)
-		}
-	}
-	t.Set("Creating the database "+name, -1)
-	return a.createDatabase(cfg, name)
 }
 
 // toolEnv puts the project's PHP, Node.js and the shims first on PATH, so
@@ -891,19 +893,14 @@ func (a *App) runLogged(t *Task, label, dir string, env []string, name string, a
 
 var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
 
-func (a *App) configureLaravel(p newProject, dir string) error {
+func (a *App) configureLaravel(p newProject, db dbServer, dir string) error {
 	cfg := a.config()
 	vals := map[string]string{
 		"APP_NAME": envQuote(p.Title),
 		"APP_URL":  siteBaseURL(cfg, hostLabel(p.Name)+"."+cfg.TLD),
 	}
 	if p.Database != "" {
-		vals["DB_CONNECTION"] = "mysql" // also right for MariaDB, on every Laravel version
-		vals["DB_HOST"] = "127.0.0.1"
-		vals["DB_PORT"] = strconv.Itoa(cfg.MySQL.Port)
-		vals["DB_DATABASE"] = p.Database
-		vals["DB_USERNAME"] = "root"
-		vals["DB_PASSWORD"] = envQuote(cfg.MySQL.RootPassword)
+		maps.Copy(vals, db.env(p.Database))
 	}
 	if cfg.Mailpit.SMTPPort != 0 {
 		vals["MAIL_MAILER"] = "smtp"

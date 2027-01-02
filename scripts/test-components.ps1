@@ -1,4 +1,4 @@
-# Downloads Apache, PHP, MySQL, Redis and Mailpit like a first start does, opens a
+# Downloads Apache, PHP, MySQL, PostgreSQL, Redis and Mailpit like a first start does, opens a
 # site that writes to the database, then checks that quitting and a Windows
 # shutdown close the databases cleanly. Uses its own ports and an empty folder
 # and leaves the hosts file and PATH alone (OMNI_DEV), so it can run next to an
@@ -82,6 +82,7 @@ function Exposed([string]$name) {
         $p = (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Path
         if ($p -and $p.StartsWith($Root, 'OrdinalIgnoreCase') -and $p -like "*$name*") { "$(Split-Path $p -Leaf):$($_.LocalPort)" } })
 }
+function PgStops { @(Select-String -Path "$Root\logs\postgres.log" -Pattern 'database system is shut down').Count }
 function CleanStops { @(Select-String -Path "$Root\logs\mysql*.log" -Pattern 'Shutdown complete').Count }
 
 $server = $null; $window = $null
@@ -98,9 +99,9 @@ try {
     curl.exe -sSfL -o "$Root\mailpit.zip" "https://github.com/axllent/mailpit/releases/download/v$oldMailpit/mailpit-windows-amd64.zip"
     tar.exe -xf "$Root\mailpit.zip" -C "$Root\bin\mailpit\mailpit"
     Remove-Item "$Root\mailpit.zip"
-    & $Ows --root $Root init --install 'apache,php,mysql,redis,mailpit' --path off --admin off --updates off
+    & $Ows --root $Root init --install 'apache,php,mysql,postgres,redis,mailpit' --path off --admin off --updates off
     $c = Get-Content "$Root\omni.json" -Raw | ConvertFrom-Json
-    $c.dashboard_port = 18800; $c.http_port = $http; $c.mysql.port = 13306; $c.redis.port = 16379
+    $c.dashboard_port = 18800; $c.http_port = $http; $c.mysql.port = 13306; $c.redis.port = 16379; $c.postgres.port = 15432
     $c.mailpit.smtp_port = 11025; $c.mailpit.ui_port = 18025; $c.open_browser = $false
     [IO.File]::WriteAllText("$Root\omni.json", ($c | ConvertTo-Json -Depth 20))
     New-Item -ItemType Directory -Force "$Root\www\shop" | Out-Null
@@ -125,7 +126,7 @@ echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0]
     Remove-Item Env:OMNI_TEST_FAIL_MYSQL
     WaitFor 'everything is downloaded and installed' 600 { -not ((Get-Content "$Root\omni.json" -Raw) -match 'pending_installs') }
     $installed = (Api '/api/state').services | Where-Object installed | ForEach-Object name
-    foreach ($s in 'apache', 'mysql', 'redis', 'mailpit') { Check "$s is installed" ($installed -contains $s) }
+    foreach ($s in 'apache', 'mysql', 'postgres', 'redis', 'mailpit') { Check "$s is installed" ($installed -contains $s) }
     WaitFor 'all services run' 90 { Up }
     Visit 'the PHP site writes to MySQL'
 
@@ -183,6 +184,36 @@ echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0]
     Check 'it is reported' ($task.status -eq 'error')
     Visit 'the data is still there'
 
+    Write-Host '--- PostgreSQL'
+    Post '/api/databases' @{ name = 'pgshop'; server = 'pgsql' } | Out-Null
+    New-Item -ItemType Directory -Force "$Root\www\pgshop" | Out-Null
+    Set-Content "$Root\www\pgshop\index.php" @"
+<?php
+`$db = new PDO('pgsql:host=127.0.0.1;port=15432;dbname=pgshop', 'postgres', '');
+`$db->exec('CREATE TABLE IF NOT EXISTS visits (id SERIAL PRIMARY KEY, name TEXT)');
+`$db->exec("INSERT INTO visits (name) VALUES ('\u{0431}')");
+echo 'rows=' . `$db->query('SELECT COUNT(*) FROM visits')->fetchColumn();
+"@
+    $script:rows = 0
+    function PgVisit([string]$what) { $script:rows++; WaitFor "$what (row $rows)" 30 { $(try { (Invoke-WebRequest "http://127.0.0.1:$http/" -Headers @{ Host = 'pgshop.test' } -UseBasicParsing -TimeoutSec 10).Content } catch { "$_" }) -eq "rows=$rows" } }
+    PgVisit 'PHP writes to PostgreSQL'
+    Done 'its backup' (Post '/api/backups' @{ database = 'pgshop'; server = 'pgsql' })
+    $file = @((Api '/api/backups').backups | Where-Object server -eq 'pgsql')[0].file
+    Check "the backup is listed: $file" ($task.status -eq 'done' -and $file -like 'pgshop_*.pgsql.gz')
+    $saved = $rows
+    PgVisit 'a change after the backup'
+    Done 'its restore' (Post '/api/backups/restore' @{ file = $file })
+    Check 'the restore worked' ($task.status -eq 'done')
+    $script:rows = $saved
+    PgVisit 'the change is gone'
+    $gz = New-Object IO.Compression.GZipStream([IO.File]::Create("$Root\backups\sql\pgshop_20200101-000000.pgsql.gz"), [IO.Compression.CompressionMode]::Compress)
+    $sql = [Text.Encoding]::ASCII.GetBytes("CREATE DATABASE pgshop;`n\connect pgshop`nCREATE TABLE half (id INT);`nNOT SQL;`n-- PostgreSQL database dump complete`n")
+    $gz.Write($sql, 0, $sql.Length); $gz.Close()
+    Start-Sleep 1
+    Done 'the restore of a bad backup' (Post '/api/backups/restore' @{ file = 'pgshop_20200101-000000.pgsql.gz' })
+    Check 'it is reported' ($task.status -eq 'error')
+    PgVisit 'the data is still there'
+
     Write-Host '--- a MySQL update that fails'
     Post '/api/update/check' @{} | Out-Null
     $new = (MySQL).update
@@ -204,13 +235,14 @@ echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0]
     }
 
     Write-Host '--- quit'
-    $before = CleanStops
+    $before = CleanStops; $pgBefore = PgStops
     Quit
     if ($window) { WaitFor 'the window closes with the server' 10 { $window.HasExited } }
     # At once, as a user who changes their mind does.
     & $Ows --root $Root connect | Out-Null
     Check 'the first server has ended' $server.HasExited
     Check 'MySQL was closed cleanly' ((CleanStops) -gt $before)
+    Check 'PostgreSQL was closed cleanly' ((PgStops) -gt $pgBefore)
     WaitFor 'started again right after quitting' 90 { Up }
     Visit 'the data is still there'
 
@@ -229,19 +261,20 @@ echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0]
     Start-Sleep 1
     Serve
     WaitFor 'all services run' 90 { Up }
-    $before = CleanStops
+    $before = CleanStops; $pgBefore = PgStops
     $t = [Diagnostics.Stopwatch]::StartNew()
     Check 'Windows may shut down' ([Win]::EndSession($server.Id))
     $took = $t.Elapsed.TotalSeconds
-    Check ("the databases closed in {0:n1} s (Windows allows 5)" -f $took) ((CleanStops) -gt $before -and $took -lt 5)
+    Check ("the databases closed in {0:n1} s (Windows allows 5)" -f $took) ((CleanStops) -gt $before -and (PgStops) -gt $pgBefore -and $took -lt 5)
     Check 'the server ended' ($server.WaitForExit(5000))
     Serve
     WaitFor 'all services run after it' 90 { Up }
     Visit 'the data is still there'
+    PgVisit 'the PostgreSQL data too'
 } catch {
     Write-Host "::error::$_"
     Write-Host "site: $(Site)"
-    foreach ($l in 'omni.log', 'mysql_error.log', 'apache_error.log') { Write-Host "== $l"; Get-Content "$Root\logs\$l" -Tail 15 -ErrorAction SilentlyContinue }
+    foreach ($l in 'omni.log', 'mysql_error.log', 'postgres.log', 'postgres_init.log', 'apache_error.log') { Write-Host "== $l"; Get-Content "$Root\logs\$l" -Tail 15 -ErrorAction SilentlyContinue }
     exit 1
 } finally {
     if ($window -and -not $window.HasExited) { $window.Kill() }

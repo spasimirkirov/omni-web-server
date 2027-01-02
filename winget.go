@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os/exec"
 	"regexp"
 	"runtime"
@@ -204,6 +205,35 @@ func (c *wingetCache) get(ids []string) (pkgs map[string]wingetPkg, checking boo
 		}()
 	}
 	return c.pkgs, c.busy
+}
+
+// known is the last answer of winget, without asking for a new one.
+func (c *wingetCache) known() map[string]wingetPkg {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return maps.Clone(c.pkgs)
+}
+
+// checkTools asks winget now and waits for the answer.
+func checkTools() {
+	if runtime.GOOS != "windows" || findWinget() == "" {
+		return
+	}
+	wingetVersions.invalidate("")
+	for {
+		if _, busy := wingetVersions.get(wingetIDs()); !busy {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func wingetIDs() []string {
+	ids := make([]string, len(devTools))
+	for i, t := range devTools {
+		ids[i] = t.Winget
+	}
+	return ids
 }
 
 // invalidate makes the next get refresh, and forgets the "newer version" of one

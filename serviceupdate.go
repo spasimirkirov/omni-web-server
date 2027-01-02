@@ -6,12 +6,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
 )
 
-// Updating Apache, Mailpit and Redis: the new version goes next to the old one,
+// Updating Apache, PostgreSQL, Mailpit and Redis: the new version goes next to the old one,
 // which comes back when the new one does not start. (MySQL: mysqlupdate.go.)
 
 type updatable struct {
@@ -60,6 +61,15 @@ func (a *App) updatables() map[string]updatable {
 			set:   func(c *Config, v any) { p := v.([2]string); c.Mailpit.Dir, c.Mailpit.Bin = p[0], p[1] },
 			moved: func(dir string) any { return [2]string{dir, ""} },
 		},
+		"postgres": {
+			title: "PostgreSQL", proc: a.postgres, bin: a.postgresBin, version: a.postgresVersion,
+			marker: "bin/" + exeName("postgres"), start: a.postgres.Start, stop: a.postgres.Stop,
+			// Within the same major version, whose data stays readable both ways.
+			find:  func() (build, error) { return latestPostgres(a.postgresMajor(a.config())) },
+			get:   func(c *Config) any { return [2]string{c.Postgres.Dir, c.Postgres.Bin} },
+			set:   func(c *Config, v any) { p := v.([2]string); c.Postgres.Dir, c.Postgres.Bin = p[0], p[1] },
+			moved: func(dir string) any { return [2]string{dir, ""} },
+		},
 		"redis": {
 			title: "Redis", proc: a.redis, bin: a.redisBin,
 			version: func(c *Config) string {
@@ -74,8 +84,13 @@ func (a *App) updatables() map[string]updatable {
 	}
 }
 
+var postgresFileRe = regexp.MustCompile(`^postgresql-(\d+\.\d+)-`)
+
 // versionInURL prefers the file name: a folder may carry another number.
 func versionInURL(u string) string {
+	if m := postgresFileRe.FindStringSubmatch(path.Base(u)); m != nil {
+		return m[1] // two numbers, then the number of the build
+	}
 	if v := versionRe.FindString(path.Base(u)); v != "" {
 		return v
 	}

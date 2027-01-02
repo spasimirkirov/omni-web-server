@@ -170,6 +170,9 @@ func (a *App) download(t *Task, u, referer, wantSHA string) (string, error) {
 	return dest, nil
 }
 
+// unusedInArchive: most of the PostgreSQL download is pgAdmin, which has its own installer.
+var unusedInArchive = regexp.MustCompile(`^pgsql/(pgAdmin 4|StackBuilder|doc|include|symbols)/`)
+
 // extractZip unpacks src into dest, refusing entries that escape dest.
 func extractZip(t *Task, src, dest string) error {
 	r, err := zip.OpenReader(src)
@@ -181,6 +184,9 @@ func extractZip(t *Task, src, dest string) error {
 	for i, f := range r.File {
 		if i%200 == 0 {
 			t.Set(fmt.Sprintf("Extracting %d/%d files", i, len(r.File)), 0.9+0.09*float64(i)/float64(len(r.File)))
+		}
+		if unusedInArchive.MatchString(f.Name) {
+			continue
 		}
 		target := filepath.Join(dest, filepath.FromSlash(f.Name))
 		if !strings.HasPrefix(target, destClean) {
@@ -756,7 +762,7 @@ func (a *App) installAdminer(t *Task) error {
 }
 
 // pendingOrder installs dependencies first (Composer needs PHP).
-var pendingOrder = []string{"apache", "php", "mysql", "mariadb", "composer", "node", "mailpit", "redis", "adminer", "tool", "migrate"}
+var pendingOrder = []string{"apache", "php", "mysql", "mariadb", "postgres", "composer", "node", "mailpit", "redis", "adminer", "tool", "migrate"}
 
 // alreadyInstalled reports whether a queued item ("php", "php:8.3",
 // "tool:git", ...) is present, so re-running the installer over an existing
@@ -782,6 +788,8 @@ func (a *App) alreadyInstalled(cfg *Config, item string) bool {
 		return installed(a.mailpitBin(cfg))
 	case "redis":
 		return installed(a.redisBin(cfg))
+	case "postgres":
+		return installed(a.postgresBin(cfg))
 	case "adminer":
 		return exists(filepath.Join(a.abs(cfg.WWWDir), "adminer", "index.php"))
 	case "tool":

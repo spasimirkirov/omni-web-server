@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -47,7 +49,7 @@ Usage: ows.exe [command]
   ext <ver> on|off <ext...>      enable or disable extensions
   ini <ver> <key>=<value>...     set php.ini values (empty value resets)
 
-  install apache|mysql|mariadb|adminer|mailpit|redis [url]   download a component
+  install apache|mysql|mariadb|postgres|adminer|mailpit|redis [url]   download a component
   install composer               download Composer (shim: composer)
   install node                   Node.js LTS, system-wide via winget (same as: install tool node)
   install xdebug <php-ver>       download Xdebug for a PHP version and enable it
@@ -395,7 +397,7 @@ func (c *client) run(cmd string, args []string) error {
 	case "ini":
 		return c.ini(args)
 	case "install":
-		if err := need(args, 1, "install apache|mysql|mariadb|adminer [url]"); err != nil {
+		if err := need(args, 1, "install apache|mysql|mariadb|postgres|adminer [url]"); err != nil {
 			return err
 		}
 		body := map[string]string{"component": args[0]}
@@ -625,7 +627,7 @@ func (c *client) printSites() error {
 		if s.PHPSetting == "" {
 			php += " (default)"
 		}
-		fmt.Fprintf(tw, "%s\t%s\thttp://%s%s\t%s\t%s\t%s\n", s.Name, on, s.Host, portSuffix(st.Settings.HTTPPort), s.Framework, php, s.DocRoot)
+		fmt.Fprintf(tw, "%s\t%s\thttp://%s%s\t%s\t%s\t%s\n", s.Name, on, s.Host, portSuffix(st.Settings.HTTPPort), cmp.Or(s.Framework, "-"), php, s.DocRoot)
 	}
 	tw.Flush()
 	return nil
@@ -962,9 +964,13 @@ func (c *client) waitTask(t TaskView) error {
 }
 
 func (c *client) db(args []string) error {
+	server := dbMySQL
+	if len(args) > 0 && args[0] == "--pgsql" {
+		server, args = dbPostgres, args[1:]
+	}
 	if len(args) == 0 {
 		var dbs []string
-		if err := c.call("GET", "/api/databases", nil, &dbs); err != nil {
+		if err := c.call("GET", "/api/databases?server="+server, nil, &dbs); err != nil {
 			return err
 		}
 		fmt.Println(strings.Join(dbs, "\n"))
@@ -982,7 +988,7 @@ func (c *client) db(args []string) error {
 		}
 		return nil
 	case "backup":
-		if err := c.call("POST", "/api/backups", map[string]string{"database": strings.Join(args[1:], "")}, &t); err != nil {
+		if err := c.call("POST", "/api/backups", map[string]string{"server": server, "database": strings.Join(args[1:], "")}, &t); err != nil {
 			return err
 		}
 		return c.waitTask(t)
@@ -992,9 +998,9 @@ func (c *client) db(args []string) error {
 	}
 	switch args[0] {
 	case "create":
-		return c.call("POST", "/api/databases", map[string]string{"name": args[1]}, nil)
+		return c.call("POST", "/api/databases", map[string]string{"server": server, "name": args[1]}, nil)
 	case "drop":
-		return c.call("DELETE", "/api/databases/"+args[1], nil, nil)
+		return c.call("DELETE", "/api/databases/"+url.PathEscape(args[1])+"?server="+server, nil, nil)
 	case "restore":
 		if err := c.call("POST", "/api/backups/restore", map[string]string{"file": args[1]}, &t); err != nil {
 			return err

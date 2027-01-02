@@ -173,6 +173,11 @@ func systemVersion() string { return runtime.GOOS + "/" + runtime.GOARCH }
 // signalMySQLStop exists on Windows only; mysqladmin does it here.
 func signalMySQLStop(pid int) bool { return false }
 
+// signalPostgresStop asks for a "fast" shutdown: open connections end, data is written.
+func signalPostgresStop(pid int) error { return syscall.Kill(pid, syscall.SIGINT) }
+
+func withoutAdmin(cmd *exec.Cmd) error { return nil }
+
 // totalRAMMB is the installed physical memory in MB (0 when unknown).
 func totalRAMMB() int {
 	b, err := os.ReadFile("/proc/meminfo")

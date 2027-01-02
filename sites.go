@@ -29,6 +29,14 @@ type Site struct {
 	// Queue and Schedule are the saved choices (Laravel only).
 	Queue    bool `json:"queue"`
 	Schedule bool `json:"schedule"`
+	// Node.js, for projects with a package.json. NodeSetting is the saved choice,
+	// NodeFile what the project's .nvmrc asks for, NodeVersion what is installed
+	// of the one that counts ("" when it is missing or the PC's is used).
+	HasNode     bool   `json:"has_node"`
+	NodeSetting string `json:"node_setting"`
+	NodeFile    string `json:"node_file,omitempty"`
+	NodeVersion string `json:"node_version,omitempty"`
+	nodeDir     string
 	// URLMismatch lists the .env URL settings (APP_URL, ...) that point at
 	// another local address than the site's own.
 	URLMismatch []envURL `json:"url_mismatch,omitempty"`
@@ -57,7 +65,8 @@ func isDir(p string) bool {
 }
 
 // detectProject recognises common PHP frameworks and returns the folder
-// (relative to the project) that should be the vhost DocumentRoot.
+// (relative to the project) that should be the vhost DocumentRoot. The
+// framework is empty when nothing tells what the project is.
 func detectProject(dir string) (framework, docroot string) {
 	has := func(rel string) bool { return exists(filepath.Join(dir, filepath.FromSlash(rel))) }
 	composer := ""
@@ -80,12 +89,12 @@ func detectProject(dir string) (framework, docroot string) {
 		return "wordpress", ""
 	case has("public/index.php") && !has("index.php"):
 		return "php", "public"
-	case has("index.php"):
+	case has("index.php") || composer != "":
 		return "php", ""
 	case has("index.html") || has("index.htm"):
 		return "static", ""
 	}
-	return "php", ""
+	return "", "" // unknown: no guess, the dashboard shows no badge
 }
 
 // scanSites reconciles cfg.Sites with the folders in www. New folders are
@@ -153,6 +162,13 @@ func (a *App) scanSitesLocked() ([]Site, bool) {
 		s.Framework = fw
 		s.FastRewrite = sc.FastRewrite
 		s.Queue, s.Schedule = sc.Queue, sc.Schedule
+		s.HasNode = exists(filepath.Join(s.Path, "package.json"))
+		s.NodeSetting, s.NodeFile = sc.Node, wantedNode(s.Path)
+		if s.NodeSetting != "" {
+			s.NodeVersion, s.nodeDir = a.projectNode(s.NodeSetting)
+		} else {
+			s.NodeVersion, s.nodeDir = a.projectNode(s.NodeFile)
+		}
 		s.FastRewriteOK = fastRewriteOK(fw)
 		if sc.DocRoot != "" {
 			if filepath.IsAbs(sc.DocRoot) {

@@ -206,6 +206,26 @@ func signalMySQLStop(pid int) bool {
 	return false
 }
 
+// signalPostgresStop asks for a "fast" shutdown: open connections end, data is
+// written. PostgreSQL takes its signals through a pipe; like for MySQL, no other
+// program is needed, which Windows may refuse to start while it shuts down.
+func signalPostgresStop(pid int) error {
+	if pid == 0 {
+		return errors.New("PostgreSQL does not run")
+	}
+	f, err := os.OpenFile(fmt.Sprintf(`\\.\pipe\pgsignal_%d`, pid), os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	const sigint = 2
+	if _, err := f.Write([]byte{sigint}); err != nil {
+		return err
+	}
+	_, err = f.Read(make([]byte, 1)) // its answer: the signal has arrived
+	return err
+}
+
 // initProcessGroup puts Omni Web Server in a job object that kills every child
 // (Apache, php-cgi, mysqld) when Omni Web Server exits, even if it is closed abruptly.
 func initProcessGroup() {

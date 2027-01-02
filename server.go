@@ -99,12 +99,14 @@ type StateView struct {
 	Shares    map[string]string                `json:"shares"`
 	Workers   map[string]map[string]WorkerView `json:"workers"`
 	Update    UpdateView                       `json:"update"`
+	Updates   []UpdateItem                     `json:"updates"`
 }
 
 type SettingsView struct {
 	DashboardPort int    `json:"dashboard_port"`
 	HTTPPort      int    `json:"http_port"`
 	MySQLPort     int    `json:"mysql_port"`
+	PostgresPort  int    `json:"postgres_port"`
 	TLD           string `json:"tld"`
 	WWWDir        string `json:"www_dir"`
 	AutoVhost     bool   `json:"auto_vhost"`
@@ -199,7 +201,7 @@ func (a *App) State() StateView {
 		Platform: runtime.GOOS,
 		Admin:    isAdmin(),
 		Settings: SettingsView{
-			DashboardPort: cfg.DashboardPort, HTTPPort: cfg.HTTPPort, MySQLPort: cfg.MySQL.Port,
+			DashboardPort: cfg.DashboardPort, HTTPPort: cfg.HTTPPort, MySQLPort: cfg.MySQL.Port, PostgresPort: cfg.Postgres.Port,
 			TLD: cfg.TLD, WWWDir: a.abs(cfg.WWWDir), AutoVhost: cfg.AutoVhost, ManageHosts: cfg.ManageHosts,
 			WildcardDNS: cfg.WildcardDNS, AddToPath: cfg.AddToPath, DNSPort: cfg.DNSPort, SSL: cfg.SSL, HTTPSPort: cfg.HTTPSPort, LANAccess: cfg.LANAccess, LANAddress: lanAddress(cfg),
 			Autostart: cfg.Autostart, OpenBrowser: cfg.OpenBrowser, RunAsAdmin: cfg.RunAsAdmin, DefaultPHP: cfg.DefaultPHP,
@@ -231,6 +233,12 @@ func (a *App) State() StateView {
 		Version: a.cachedVersion("mysql", func() string { return binVersion(mysqlBin, mysqlVersionRe, "--version") }),
 		Port:    cfg.MySQL.Port, Path: mysqlBin, Status: a.mysql.Status(), Update: a.mysqlUpdate(cfg),
 		RestartNeeded: a.mysql.Running() && fileDiffers(a.mysqlIniPath(), a.renderMyIni(cfg)),
+	})
+	postgresBin := a.postgresBin(cfg)
+	st.Services = append(st.Services, ServiceView{
+		Name: "postgres", Title: "PostgreSQL", Installed: installed(postgresBin), Version: a.postgresVersion(cfg),
+		Port: cfg.Postgres.Port, Path: postgresBin, Status: a.postgres.Status(),
+		RestartNeeded: a.postgres.Running() && fileDiffers(a.postgresConfPath(), a.renderPostgresConf(cfg)),
 	})
 	mailpitBin := a.mailpitBin(cfg)
 	st.Services = append(st.Services, ServiceView{
@@ -317,6 +325,7 @@ func (a *App) State() StateView {
 		}
 		st.PHP = append(st.PHP, v)
 	}
+	st.Updates = updateItems(st, toolUpdates())
 	return st
 }
 
@@ -449,14 +458,15 @@ func (a *App) routes() http.Handler {
 			PHP     *string `json:"php"`
 			DocRoot *string `json:"docroot"`
 			// FastRewrite puts the front controller in the vhost and ignores .htaccess.
-			FastRewrite *bool `json:"fast_rewrite"`
-			Queue       *bool `json:"queue"`
-			Schedule    *bool `json:"schedule"`
+			FastRewrite *bool   `json:"fast_rewrite"`
+			Queue       *bool   `json:"queue"`
+			Schedule    *bool   `json:"schedule"`
+			Node        *string `json:"node"`
 		}
 		if err := decode(r, &body); err != nil {
 			return nil, err
 		}
-		return nil, a.updateSite(r.PathValue("name"), body.Enabled, body.PHP, body.DocRoot, body.FastRewrite, body.Queue, body.Schedule)
+		return nil, a.updateSite(r.PathValue("name"), body.Enabled, body.PHP, body.DocRoot, body.FastRewrite, body.Queue, body.Schedule, body.Node)
 	}))
 	mux.HandleFunc("DELETE /api/sites/{name}", handle(func(r *http.Request) (any, error) {
 		name := r.PathValue("name")
@@ -670,34 +680,46 @@ func (a *App) routes() http.Handler {
 	}))
 
 	mux.HandleFunc("GET /api/databases", handle(func(r *http.Request) (any, error) {
-		if !a.mysql.Running() {
-			return nil, badRequest("MySQL is not running")
+		s, err := a.dbServer(r.URL.Query().Get("server"))
+		if err == nil {
+			err = s.ready()
 		}
-		dbs, err := a.listDatabases(a.config())
+		if err != nil {
+			return nil, err
+		}
+		dbs, err := s.list()
 		if dbs == nil {
 			dbs = []string{}
 		}
 		return dbs, err
 	}))
 	mux.HandleFunc("POST /api/databases", handle(func(r *http.Request) (any, error) {
-		var body struct{ Name string }
+		var body struct{ Name, Server string }
 		if err := decode(r, &body); err != nil {
 			return nil, err
 		}
-		return nil, a.createDatabase(a.config(), body.Name)
+		s, err := a.dbServer(body.Server)
+		if err != nil {
+			return nil, err
+		}
+		return nil, s.create(body.Name)
 	}))
 	mux.HandleFunc("DELETE /api/databases/{name}", handle(func(r *http.Request) (any, error) {
-		return nil, a.dropDatabase(a.config(), r.PathValue("name"))
+		s, err := a.dbServer(r.URL.Query().Get("server"))
+		if err != nil {
+			return nil, err
+		}
+		return nil, s.drop(r.PathValue("name"))
 	}))
 	mux.HandleFunc("GET /api/backups", handle(func(r *http.Request) (any, error) {
 		return map[string]any{"backups": a.listBackups(), "daily": !a.config().SkipDailyBackup, "folder": a.backupDir()}, nil
 	}))
 	mux.HandleFunc("POST /api/backups", handle(func(r *http.Request) (any, error) {
-		var body struct{ Database string }
+		var body struct{ Database, Server string }
 		if err := decode(r, &body); err != nil {
 			return nil, err
 		}
-		t, err := a.startBackup(body.Database)
+		t, err := a.startBackup(body.Server, body.Database)
 		if err != nil {
 			return nil, err
 		}
@@ -785,6 +807,10 @@ func (a *App) routes() http.Handler {
 		}
 		return t.View(), nil
 	}))
+	mux.HandleFunc("GET /api/node/majors", handle(func(r *http.Request) (any, error) {
+		all, err := nodeReleases()
+		return nodeMajors(all), err
+	}))
 	mux.HandleFunc("POST /api/node/default", handle(func(r *http.Request) (any, error) {
 		var body struct{ Version string }
 		if err := decode(r, &body); err != nil {
@@ -836,11 +862,7 @@ func (a *App) routes() http.Handler {
 		return t.View(), nil
 	}))
 	mux.HandleFunc("POST /api/update/check", handle(func(r *http.Request) (any, error) {
-		a.refreshLatest()
-		if runtime.GOOS == "windows" {
-			_, _ = phpCatalog()
-		}
-		return a.checkUpdate(), nil
+		return a.checkEverything(), nil
 	}))
 	mux.HandleFunc("POST /api/update/install", handle(func(r *http.Request) (any, error) {
 		t, err := a.startUpdate()
@@ -859,11 +881,12 @@ func (a *App) routes() http.Handler {
 func (a *App) serviceAction(name, action string) error {
 	type fns struct{ start, stop func() error }
 	m := map[string]fns{
-		"all":     {a.StartAll, a.StopAll},
-		"apache":  {a.StartWeb, a.StopWeb},
-		"mysql":   {a.StartMySQL, a.StopMySQL},
-		"mailpit": {a.mailpit.Start, a.mailpit.Stop},
-		"redis":   {a.redis.Start, a.redis.Stop},
+		"all":      {a.StartAll, a.StopAll},
+		"apache":   {a.StartWeb, a.StopWeb},
+		"mysql":    {a.StartMySQL, a.StopMySQL},
+		"mailpit":  {a.mailpit.Start, a.mailpit.Stop},
+		"redis":    {a.redis.Start, a.redis.Stop},
+		"postgres": {a.postgres.Start, a.postgres.Stop},
 	}
 	f, ok := m[name]
 	if !ok {
@@ -902,7 +925,7 @@ func (a *App) addSite(name, path, php, docroot string) error {
 	})
 }
 
-func (a *App) updateSite(name string, enabled *bool, php, docroot *string, fastRewrite, queue, schedule *bool) error {
+func (a *App) updateSite(name string, enabled *bool, php, docroot *string, fastRewrite, queue, schedule *bool, node *string) error {
 	return a.update(func(c *Config) error {
 		s, ok := c.Sites[name]
 		if !ok {
@@ -927,6 +950,12 @@ func (a *App) updateSite(name string, enabled *bool, php, docroot *string, fastR
 		}
 		if schedule != nil {
 			s.Schedule = *schedule
+		}
+		if node != nil {
+			if *node != "" && !nodeMajorRe.MatchString(*node) {
+				return badRequest("choose a Node.js version such as 22")
+			}
+			s.Node = *node
 		}
 		if docroot != nil {
 			d := strings.TrimSpace(*docroot)
@@ -956,13 +985,7 @@ func (a *App) openSite(name, what string) error {
 	case "folder":
 		return openFolder(site.Path)
 	case "terminal":
-		env := os.Environ()
-		for i, e := range env {
-			if strings.HasPrefix(strings.ToUpper(e), "PATH=") {
-				env[i] = e[:5] + a.path("bin", "shims") + string(os.PathListSeparator) + e[5:]
-			}
-		}
-		return openTerminal(site.Path, env)
+		return openTerminal(site.Path, firstOnPath(firstOnPath(os.Environ(), a.path("bin", "shims")), site.nodeDir))
 	default:
 		return openURL("http://" + site.Host + portSuffix(a.config().HTTPPort))
 	}
@@ -1111,7 +1134,7 @@ func (a *App) startInstall(component, version, u string) (*Task, error) {
 	if u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 		return nil, badRequest("URL must start with http:// or https://")
 	}
-	if u != "" && !contains([]string{"php", "apache", "mysql", "mariadb", "mailpit", "redis"}, component) {
+	if u != "" && !contains([]string{"php", "apache", "mysql", "mariadb", "postgres", "mailpit", "redis"}, component) {
 		// Never install something else than what was asked for.
 		return nil, badRequest("%s cannot be installed from a URL", component)
 	}
@@ -1140,7 +1163,7 @@ func (a *App) startInstall(component, version, u string) (*Task, error) {
 	case "updateall":
 		title = "Update all"
 		fn = func(t *Task) error {
-			return updateAll(t, func() []pendingUpdate { return pendingUpdates(a.State()) }, a.startInstall)
+			return updateAll(t, func() []UpdateItem { return installable(a.State().Updates) }, a.startInstall)
 		}
 	case "adminer":
 		title = "Install Adminer"
@@ -1160,12 +1183,21 @@ func (a *App) startInstall(component, version, u string) (*Task, error) {
 	case "node": // system-wide through winget; also queued by older installers
 		title = "Install Node.js"
 		fn = func(t *Task) error { return a.installTool(t, "node") }
+	case "projectnode": // for the projects that choose it
+		if !nodeMajorRe.MatchString(version) {
+			return nil, badRequest("choose a Node.js version such as 22")
+		}
+		title = "Install Node.js " + version
+		fn = func(t *Task) error { return a.installProjectNode(t, version) }
 	case "mailpit":
 		title = "Install Mailpit"
 		fn = func(t *Task) error { return a.installMailpit(t, u) }
 	case "redis":
 		title = "Install Redis"
 		fn = func(t *Task) error { return a.installRedis(t, u) }
+	case "postgres":
+		title = "Install PostgreSQL"
+		fn = func(t *Task) error { return a.installPostgres(t, u) }
 	case "phpredis": // alias of "phpext" for redis; empty version = every installed PHP
 		title = "Add Redis extension to PHP"
 		if version != "" {
@@ -1298,7 +1330,7 @@ func (a *App) updateSettings(body map[string]json.RawMessage) error {
 					}
 					c.WWWDir = a.rel(a.abs(d))
 				}
-			case "http_port", "mysql_port", "dashboard_port", "dns_port", "https_port":
+			case "http_port", "mysql_port", "postgres_port", "dashboard_port", "dns_port", "https_port":
 				var p int
 				if err = json.Unmarshal(raw, &p); err == nil {
 					if p < 1 || p > 65535 {
@@ -1317,6 +1349,12 @@ func (a *App) updateSettings(body map[string]json.RawMessage) error {
 						}
 						c.MySQL.Port = p
 						a.mysql.spec.Port = p
+					case "postgres_port":
+						if a.postgres.Running() && p != c.Postgres.Port {
+							return badRequest("stop PostgreSQL before changing its port")
+						}
+						c.Postgres.Port = p
+						a.postgres.spec.Port = p
 					case "dashboard_port":
 						c.DashboardPort = p
 					case "dns_port":

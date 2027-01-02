@@ -63,15 +63,17 @@ tray. A single `ows.exe` manages everything, and an installer sets it up.
 | **APP_URL check** | A project whose `.env` points to another local address (`APP_URL=http://localhost`, an old `.local` name, the wrong port or `http` instead of `https`) gets a red warning sign next to its URL. **Fix APP_URL** above the project list sets the right address in every such project. Also covers `DEFAULT_URI` (Symfony, in `.env.local`), `PRIMARY_SITE_URL` (Craft), `WP_HOME`/`WP_SITEURL` (Bedrock) and `app.baseURL` (CodeIgniter). Addresses of real sites on the internet are left alone. |
 | **Framework detection** | The right document root is picked automatically for Laravel, Symfony, CodeIgniter 4 (`public/`), Yii and Craft (`web/`), and WordPress. You can override it. |
 | **PHP per project** | Install any number of PHP versions and choose one per project. Toggle extensions and edit `php.ini` per version. **Xdebug** is one click away, and a small list of PECL extensions (redis, apcu, igbinary, xdebug, mongodb) can be downloaded for a PHP version with "Download and enable". When a newer patch of an installed PHP exists, the PHP tab marks it with an **Update** button; nothing is ever installed automatically. Installing a PHP build brings over the PECL extensions that were switched on in the build it replaces (or, for a new version, in the default PHP). Progress of installs and updates is on the **Activity** tab. |
-| **Databases** | MySQL 8.4 or MariaDB 11.4, ready to use with any client (HeidiSQL, DBeaver, PhpStorm). Adminer is optional. The **Databases** tab makes and restores backups, also once a day by itself. |
+| **Databases** | MySQL 8.4 or MariaDB 11.4, and PostgreSQL 18 next to them if you want it, ready to use with any client (HeidiSQL, DBeaver, PhpStorm). Adminer is optional. The **Databases** tab makes and restores backups, also once a day by itself. |
 | **Mail and cache** | **Mailpit** catches every e-mail your apps send. **Redis** handles cache, queues and sessions (the PHP extension for `REDIS_CLIENT=phpredis` is one click away in the PHP tab). |
+| **Updates** | The **Updates** tab lists every newer version of Omni Web Server, the services, PHP, Composer and the programs from the Tools tab, and shows their number next to its name. **Update all** installs them one after another. |
+| **Node.js per project** | Projects with a `package.json` can use their own Node.js version, chosen in a menu or by `.nvmrc`. It is on PATH in the terminal you open with the **Terminal** button of the project. |
 | **Queue and scheduler** | Two switches on every Laravel project run `queue:listen` and `schedule:work` in the background, with the PHP version of the project and a log of their own. |
 | **Composer, Node.js and Python** | Composer comes with the server. Node.js and Python install from the **Tools** tab with one click, system-wide like any program, so projects and virtual environments keep working even without Omni Web Server. The Tools tab shows the installed version of each winget app (one cached `winget list` call, refreshed every few minutes) and an **Update** button when winget knows a newer one; Composer shows its latest stable version and says **Up to date** instead of downloading again. winget tasks stop after 20 minutes with a hint to check for a UAC prompt. |
 | **Same PHP everywhere** | `php`, `composer`, `mysql` and other commands are added to your **PATH**. Terminals, VS Code and PhpStorm use the same PHP and `php.ini` as the web server. |
 | **Wildcard DNS and HTTPS** | Subdomains such as `api.blog.test` work. One click gives you `https://` with a locally trusted CA. |
 | **Share a site** | One click gives a public `https://….trycloudflare.com` URL for webhooks or showing a client. Before that you see what strangers could reach, such as `APP_DEBUG` or Adminer. |
 | **Developer apps** | Git, VS Code, PhpStorm, HeidiSQL, DBeaver, Windows Terminal, Docker Desktop and others install through winget. |
-| **Desktop window** | Search projects and logs (Ctrl+F), right-click a project for its menu, drop a folder on the window to add it as a site, pick folders with the Windows dialog, switch tabs with Ctrl+1 to Ctrl+8. Windows notifications tell you when a long install finishes or a service goes down, also while the window is closed. |
+| **Desktop window** | Search projects and logs (Ctrl+F), right-click a project for its menu, drop a folder on the window to add it as a site, pick folders with the Windows dialog, switch tabs with Ctrl+1 to Ctrl+9. Windows notifications tell you when a long install finishes or a service goes down, also while the window is closed. |
 | **Tray icon** | Right-click the icon next to the clock to open the window, start, stop or restart services, open the projects or logs folder, or quit. Double-click opens the window. |
 | **Report a problem** | In the window, next to a failed task and in the tray menu: opens the bug form on GitHub with your versions filled in. You can add the log, with your user name and password hidden. Nothing is sent until you submit it. |
 | **Update check** | Once a day it asks GitHub for a newer version and shows a banner in the dashboard and an entry in the tray menu. **Update now** downloads it from GitHub, checks it and installs it; settings and data are kept (the portable zip gets a link instead). Turn it off under **Settings → Updates**. |
@@ -93,7 +95,7 @@ tray. A single `ows.exe` manages everything, and an installer sets it up.
 4. **Components**: Apache, PHP, MySQL, Composer and Mailpit. You
    can pick MariaDB instead of MySQL. If the Visual C++ Redistributable that
    Apache, PHP and MySQL need is missing, the installer adds it. Extras such
-   as Redis, Adminer, Xdebug, Node.js, Python and developer apps (Git, VS Code,
+   as PostgreSQL, Redis, Adminer, Xdebug, Node.js, Python and developer apps (Git, VS Code,
    HeidiSQL, ...)
    are installed later from the dashboard.
 5. Click **Finish**. Omni Web Server starts and downloads the selected
@@ -164,6 +166,9 @@ MAIL_HOST=127.0.0.1
 MAIL_PORT=1025
 REDIS_HOST=127.0.0.1
 ```
+
+For PostgreSQL the values are `DB_CONNECTION=pgsql`, `DB_PORT=5432`,
+`DB_USERNAME=postgres` and an empty password; switch on `pdo_pgsql` in the **PHP** tab.
 
 Then run `npm install && npm run dev` (install Node.js from the **Tools** tab first). Mailpit's
 inbox is at <http://localhost:8025>.
@@ -256,13 +261,14 @@ ows.exe install xdebug 8.4            Xdebug for PHP 8.4
 ows.exe ext 8.4 pecl                  PECL extensions with a build for PHP 8.4
 ows.exe ext 8.4 install redis         download php_redis.dll and enable it (--no-enable: only download)
 ows.exe install phpredis [8.4]        same as ext 8.4 install redis
-ows.exe install composer | mailpit | redis | mariadb | adminer
+ows.exe install composer | mailpit | redis | mariadb | postgres | adminer
 ows.exe install tool node             Node.js, Python, Git, ... via winget (list: ows.exe tools)
 ows.exe install toolupdate git       update a winget app (ows.exe tools shows which have updates)
-ows.exe install updateall             update Apache, PHP, MySQL, Mailpit and Redis
+ows.exe install updateall             update the services, PHP, Composer and the winget apps
 ows.exe db create blog                utf8mb4 database
 ows.exe db backup [blog]              back up one database or all (list: db backups)
 ows.exe db restore <file>             replace a database with a backup
+ows.exe db --pgsql create blog        the same commands for PostgreSQL
 ows.exe dns on | ssl on | ssl trust   wildcard DNS, HTTPS, trust the local CA
 ows.exe share blog [off]              public https URL through Cloudflare
 ows.exe logs apache_error 100         show a log
@@ -277,15 +283,16 @@ C:\OmniWebServer\
   ows.exe                   server, CLI and supervisor
   owsw.exe                  the same without a console window (background, autostart)
   omni.json                 settings and per-project choices
-  bin\apache\ bin\php\php-8.4.x\ bin\mysql\ bin\redis\ bin\mailpit\ bin\composer\
+  bin\apache\ bin\php\php-8.4.x\ bin\mysql\ bin\postgres\ bin\redis\ bin\mailpit\ bin\composer\
   bin\shims\                php, composer, mysql, redis-cli, ows ... (on PATH)
                             each as name.cmd (cmd, PowerShell, IDEs) and name (Git Bash)
   etc\apache\httpd.conf     generated; your own directives go in etc\apache\custom\*.conf
   etc\php\8.4\php.ini       generated per version from php.ini-development + your settings
   etc\mysql\my.ini          generated; overrides go in etc\mysql\custom.ini
+  etc\postgres\postgresql.conf  generated; overrides go in etc\postgres\custom.conf
   etc\redis\redis.conf      generated; overrides go in etc\redis\custom.conf
   etc\ssl\                  local CA, per-site certificates, CA bundle for PHP
-  data\mysql\ data\redis\ data\mailpit\
+  data\mysql\ data\postgres\ data\redis\ data\mailpit\
   logs\                     apache_error, mysql_error, php84_error, import, omni, ...
 D:\Projects\                your projects (www), wherever you chose
 ```
@@ -307,7 +314,7 @@ variable points to the install folder.
   - `http://localhost/<project>/` opens only the public folder of projects that
     have one, for example `http://localhost/blog/public/`.
 - **Downloads** are compared with the SHA-256 that their publisher gives (Apache,
-  PHP, MariaDB, Redis, Mailpit, Composer, Adminer) or must be signed by Oracle
+  PHP, MariaDB, PostgreSQL, Redis, Mailpit, Composer, Adminer) or must be signed by Oracle
   (MySQL). There is nothing to compare for old PHP versions from the archives,
   PECL extensions, WordPress and your own URLs.
 - **The program folder** can be changed only by you and administrators, and the
@@ -351,7 +358,7 @@ nothing is locked, and your own `php.ini` values in the PHP tab always win.
 | Requests per worker | 1000 | A worker restarts after N requests, which clears memory leaks. | A restart costs a few ms every N requests (0 = never). |
 | Xdebug debug mode | off | PHP, artisan and tests run at normal speed with the extension loaded. | Turn it to debug (or develop, coverage) before you debug. |
 | Skip .htaccess (per site) | off | Laravel, Symfony and CodeIgniter sites use the rewrite in the vhost; Apache stops looking for `.htaccess` on every request. | Rules in the project's `.htaccess` are ignored. |
-| Fast dev database | off | No binary log, no disk flush on every commit, bigger buffer pool (default 512M): faster migrations, seeders and tests. | If Windows crashes, up to 1 second of writes can be lost. Restart MySQL after changing it. |
+| Fast dev database | off | No binary log, no disk flush on every commit, bigger buffer pool (default 512M): faster migrations, seeders and tests. | If Windows crashes, up to 1 second of writes can be lost. Restart the database servers after changing it. |
 | Redis persistence | off | No snapshot stalls (the Windows build emulates fork). | Cache, sessions and queued jobs are gone after a restart. |
 | Redis memory limit | 512mb, `volatile-lru` | A runaway cache cannot fill the RAM; only keys with an expiry are evicted, so queued jobs stay. | Old cache entries disappear at the limit. |
 | HTTP/2 on HTTPS sites | on | Faster asset loading. | Needs mod_http2; slightly different timing for HTTP/1.1 tools. |
@@ -365,7 +372,7 @@ misbehave on network and VM-shared drives.
 **Windows Defender.** The biggest win on Windows is to stop Defender scanning
 every file PHP, composer and npm touch. Settings → Performance → **Speed up
 (Windows Defender)** adds exclusions for the `bin`, `data`, `tmp` and projects
-folders and for php-cgi, php, httpd, mysqld, mariadbd, node and redis-server.
+folders and for php-cgi, php, httpd, mysqld, mariadbd, node and redis-server (and postgres, when installed).
 Windows asks for administrator rights, nothing is applied automatically, and
 **Remove exclusions** undoes it. The folders are then no longer scanned for
 viruses, so only use packages you trust. Without administrator rights Windows
@@ -456,7 +463,7 @@ the window and uninstalls it (`scripts/test-installer.ps1`).
 
 ```sh
 go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon logo.png --manifest cli \
-  --product-name "Omni Web Server" --product-version 1.10.0 --file-version 1.10.0.0 \
+  --product-name "Omni Web Server" --product-version 1.11.0 --file-version 1.11.0.0 \
   --file-description "Omni Web Server - Apache, PHP, MySQL for Windows" \
   --copyright "Omni Web Server" --original-filename ows.exe
 ```
@@ -465,7 +472,7 @@ The favicons in `favicons/` and `web/` are generated from `logo.png` as well.
 `installer/omni.nsi` is the installer script, in English and Bulgarian.
 
 Omni Web Server also runs on Linux. On first run it finds the system's Apache,
-`php-cgi*`, MySQL or MariaDB, Redis and Mailpit. The interface opens in the
+`php-cgi*`, MySQL or MariaDB, PostgreSQL, Redis and Mailpit. The interface opens in the
 browser there; the window compiles on Linux in CI but is not released yet.
 
 ## Privacy
@@ -477,9 +484,9 @@ download, the servers below see your IP address and the name of the program.
 - **By itself, only to look for new versions:** once a day it asks GitHub
   (`api.github.com`) for its own releases and `windows.php.net` for PHP releases, and
   `endoflife.date` and `dev.mysql.com` (or `downloads.mariadb.org`) for the
-  database server, `apachelounge.com` for Apache and GitHub for Redis and Mailpit;
-  while the window is open and Composer is installed, it asks `getcomposer.org`
-  for the newest Composer. Turn all of this off in the installer (**Check for
+  database server, `enterprisedb.com` for PostgreSQL when it is installed,
+  `apachelounge.com` for Apache, GitHub for Redis and Mailpit, `getcomposer.org`
+  for Composer and winget for the programs on the Tools tab. Turn all of this off in the installer (**Check for
   updates once a day**) or later under **Settings → Updates**.
 - **When you ask for it:** installing a component, creating or cloning a
   project, opening the lists of versions and the **Tools** tab (winget) contact

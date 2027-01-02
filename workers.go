@@ -52,17 +52,17 @@ func (a *App) wantedWorkers(cfg *Config, sites []Site) map[string]*worker {
 			if !k.on(s) {
 				continue
 			}
-			php, ini, dir, minor := a.phpCLI(p), a.phpIniPath(s.PHP), s.Path, s.PHP
+			php, ini, dir, minor, node := a.phpCLI(p), a.phpIniPath(s.PHP), s.Path, s.PHP, s.nodeDir
 			args := append([]string{"-c", ini, "artisan"}, k.args...)
 			log := a.path("logs", workerLog(k.id, s.Name)+".log")
-			out[k.id+":"+s.Name] = &worker{site: s.Name, kind: k, setup: php + "|" + dir, proc: NewProc(ProcSpec{
+			out[k.id+":"+s.Name] = &worker{site: s.Name, kind: k, setup: php + "|" + dir + "|" + node, proc: NewProc(ProcSpec{
 				Name: k.title + " of " + s.Name, LogPath: log,
 				Build: func() (*exec.Cmd, error) {
 					if st, err := os.Stat(log); err == nil && st.Size() > 10<<20 {
 						_ = os.Rename(log, log+".old")
 					}
 					cmd := hiddenCommand(php, args...)
-					cmd.Dir, cmd.Env = dir, a.toolEnv(minor)
+					cmd.Dir, cmd.Env = dir, firstOnPath(a.toolEnv(minor), node)
 					return cmd, nil
 				},
 			})}

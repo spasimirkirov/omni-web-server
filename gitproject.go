@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -155,18 +154,6 @@ func removeAllForce(path string) error {
 	return os.RemoveAll(path)
 }
 
-// gitDBEnv is what goes into .env when the user ticked the database option.
-func gitDBEnv(cfg *Config, db string) map[string]string {
-	return map[string]string{
-		"DB_CONNECTION": "mysql",
-		"DB_HOST":       "127.0.0.1",
-		"DB_PORT":       strconv.Itoa(cfg.MySQL.Port),
-		"DB_DATABASE":   db,
-		"DB_USERNAME":   "root",
-		"DB_PASSWORD":   envQuote(cfg.MySQL.RootPassword),
-	}
-}
-
 // ---------- the task ----------
 
 var errSkipStep = errors.New("skipped")
@@ -208,17 +195,13 @@ func (a *App) startGitProject(p newProject) (*Task, error) {
 	if p.Npm && a.nodeBinDir(cfg) == "" {
 		return nil, badRequest("npm install needs Node.js: install it on the Tools tab, or untick it")
 	}
+	db, err := a.dbServer(p.DBServer)
+	if err != nil {
+		return nil, err
+	}
 	if p.Database != "" {
-		if !dbNameRe.MatchString(p.Database) {
-			return nil, badRequest("invalid database name")
-		}
-		if !installed(a.mysqlBin(cfg)) {
-			return nil, badRequest("MySQL is not installed: install it on the Overview tab, or create the project without a database")
-		}
-		if a.mysql.Running() {
-			if dbs, err := a.listDatabases(cfg); err == nil && containsFold(dbs, p.Database) {
-				return nil, badRequest("a database named %s already exists: choose another name", p.Database)
-			}
+		if err := db.checkNewDatabase(p.Database); err != nil {
+			return nil, err
 		}
 	}
 	title := "Clone " + p.Name + " (Git)"
@@ -231,13 +214,13 @@ func (a *App) startGitProject(p newProject) (*Task, error) {
 	stage := filepath.Join(www, ".omni-new-"+p.Name)
 	return a.tasks.Run(title, func(t *Task) error {
 		createdDB := false
-		err := a.cloneProject(t, p, stage, dir, &createdDB)
+		err := a.cloneProject(t, p, db, stage, dir, &createdDB)
 		if err != nil {
 			t.Set("Cleaning up", -1)
 			_ = removeAllForce(stage)
 			msg := "Removed the unfinished project."
 			if createdDB {
-				_ = a.dropDatabase(a.config(), p.Database)
+				_ = db.drop(p.Database)
 				msg = "Removed the unfinished project and its database."
 			}
 			t.AddLog(msg)
@@ -246,7 +229,7 @@ func (a *App) startGitProject(p newProject) (*Task, error) {
 	}), nil
 }
 
-func (a *App) cloneProject(t *Task, p newProject, stage, dir string, createdDB *bool) error {
+func (a *App) cloneProject(t *Task, p newProject, db dbServer, stage, dir string, createdDB *bool) error {
 	cfg := a.config()
 	host := hostLabel(p.Name) + "." + cfg.TLD
 	_ = removeAllForce(stage) // leftover of an interrupted run
@@ -304,12 +287,15 @@ func (a *App) cloneProject(t *Task, p newProject, stage, dir string, createdDB *
 		})
 	}
 	if p.Database != "" {
-		add("Create the MySQL database "+p.Database, func() error {
-			if err := a.createProjectDatabase(t, p.Database); err != nil {
+		add("Create the "+db.title+" database "+p.Database, func() error {
+			if err := a.enableExtensions(t, p.PHP, p.dbExtensions()...); err != nil {
+				return err
+			}
+			if err := db.createForProject(t, p.Database); err != nil {
 				return err
 			}
 			*createdDB = true
-			return setEnvValues(filepath.Join(stage, ".env"), gitDBEnv(cfg, p.Database))
+			return setEnvValues(filepath.Join(stage, ".env"), db.env(p.Database))
 		})
 	}
 	if p.Env {
@@ -370,7 +356,7 @@ func (a *App) cloneProject(t *Task, p newProject, stage, dir string, createdDB *
 // ---------- CLI: ows new <name> --git <url> ... ----------
 
 func (c *client) newProject(args []string) error {
-	usage := "new <name> --git <url> [--branch x] [--depth 1] [--php 8.3] [--composer] [--env] [--npm] [--db [--db-name n]]"
+	usage := "new <name> --git <url> [--branch x] [--depth 1] [--php 8.3] [--composer] [--env] [--npm] [--db [--db-name n] [--db-server mysql|pgsql]]"
 	if err := need(args, 1, usage); err != nil {
 		return err
 	}
@@ -394,6 +380,8 @@ func (c *client) newProject(args []string) error {
 			p.PHP, err = val()
 		case "--db-name":
 			dbName, err = val()
+		case "--db-server":
+			p.DBServer, err = val()
 		case "--depth":
 			var d string
 			if d, err = val(); err == nil && d != "1" {
