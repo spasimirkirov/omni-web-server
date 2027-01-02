@@ -61,9 +61,10 @@ type Config struct {
 	// PendingInstalls are components chosen in the installer, downloaded on first start.
 	PendingInstalls []string `json:"pending_installs,omitempty"`
 
-	Mailpit MailpitConfig `json:"mailpit"`
-	Redis   RedisConfig   `json:"redis"`
-	Node    NodeConfig    `json:"node"`
+	Mailpit  MailpitConfig  `json:"mailpit"`
+	Redis    RedisConfig    `json:"redis"`
+	Postgres PostgresConfig `json:"postgres"`
+	Node     NodeConfig     `json:"node"`
 
 	// Tuning holds the performance settings (see tuning.go).
 	Tuning Tuning `json:"tuning"`
@@ -75,6 +76,12 @@ type MailpitConfig struct {
 	Bin      string `json:"bin,omitempty"`
 	SMTPPort int    `json:"smtp_port"`
 	UIPort   int    `json:"ui_port"`
+}
+
+type PostgresConfig struct {
+	Dir  string `json:"dir,omitempty"`
+	Bin  string `json:"bin,omitempty"`
+	Port int    `json:"port"`
 }
 
 type RedisConfig struct {
@@ -239,6 +246,9 @@ func (c *Config) normalize() {
 	}
 	if c.Mailpit.UIPort == 0 {
 		c.Mailpit.UIPort = 8025
+	}
+	if c.Postgres.Port == 0 {
+		c.Postgres.Port = 5432
 	}
 	if c.Redis.Port == 0 {
 		c.Redis.Port = 6379

@@ -65,7 +65,8 @@ func isDir(p string) bool {
 }
 
 // detectProject recognises common PHP frameworks and returns the folder
-// (relative to the project) that should be the vhost DocumentRoot.
+// (relative to the project) that should be the vhost DocumentRoot. The
+// framework is empty when nothing tells what the project is.
 func detectProject(dir string) (framework, docroot string) {
 	has := func(rel string) bool { return exists(filepath.Join(dir, filepath.FromSlash(rel))) }
 	composer := ""
@@ -88,12 +89,12 @@ func detectProject(dir string) (framework, docroot string) {
 		return "wordpress", ""
 	case has("public/index.php") && !has("index.php"):
 		return "php", "public"
-	case has("index.php"):
+	case has("index.php") || composer != "":
 		return "php", ""
 	case has("index.html") || has("index.htm"):
 		return "static", ""
 	}
-	return "php", ""
+	return "", "" // unknown: no guess, the dashboard shows no badge
 }
 
 // scanSites reconciles cfg.Sites with the folders in www. New folders are

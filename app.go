@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const appVersion = "1.10.0"
+const appVersion = "1.11.0"
 
 type App struct {
 	root string
@@ -50,6 +50,7 @@ type App struct {
 	mysql    *Proc
 	mailpit  *Proc
 	redis    *Proc
+	postgres *Proc
 	shares   map[string]*share
 	pools    map[string]*phpPool
 	tasks    *TaskManager
@@ -140,6 +141,13 @@ func NewApp(root, www string) (*App, error) {
 		Port:     cfg.Redis.Port,
 		Build:    func() (*exec.Cmd, error) { return a.redisCmd(a.config()) },
 		Graceful: func() error { return a.redisShutdown(a.config()) },
+	})
+	a.postgres = NewProc(ProcSpec{
+		Name:     "postgres",
+		LogPath:  a.path("logs", "postgres.log"),
+		Port:     cfg.Postgres.Port,
+		Build:    func() (*exec.Cmd, error) { return a.postgresCmd(a.config()) },
+		Graceful: func() error { return signalPostgresStop(a.postgres.PID()) },
 	})
 	a.shares = map[string]*share{}
 	a.mysql = NewProc(ProcSpec{
@@ -595,7 +603,7 @@ func (a *App) StartAll() error {
 	for _, x := range []struct {
 		p   *Proc
 		bin string
-	}{{a.mysql, a.mysqlBin(cfg)}, {a.mailpit, a.mailpitBin(cfg)}, {a.redis, a.redisBin(cfg)}, {a.apache, a.apacheBin(cfg)}} {
+	}{{a.mysql, a.mysqlBin(cfg)}, {a.postgres, a.postgresBin(cfg)}, {a.mailpit, a.mailpitBin(cfg)}, {a.redis, a.redisBin(cfg)}, {a.apache, a.apacheBin(cfg)}} {
 		if installed(x.bin) {
 			x.p.queue()
 			queued = append(queued, x.p)
@@ -616,7 +624,7 @@ func (a *App) StartAll() error {
 		name string
 		p    *Proc
 		bin  string
-	}{{"Mailpit", a.mailpit, a.mailpitBin(cfg)}, {"Redis", a.redis, a.redisBin(cfg)}} {
+	}{{"PostgreSQL", a.postgres, a.postgresBin(cfg)}, {"Mailpit", a.mailpit, a.mailpitBin(cfg)}, {"Redis", a.redis, a.redisBin(cfg)}} {
 		if installed(x.bin) {
 			if err := x.p.Start(); err != nil {
 				errs = append(errs, x.name+": "+err.Error())
@@ -632,24 +640,25 @@ func (a *App) StartAll() error {
 	return nil
 }
 
-// stopDatabases closes MySQL and Redis, the services that keep data in memory.
-func (a *App) stopDatabases() error {
-	redis := make(chan error, 1)
-	go func() { redis <- a.redis.Stop() }()
-	return errors.Join(a.StopMySQL(), <-redis)
+// stopDatabases closes the services that keep data in memory.
+func (a *App) stopDatabases() error { return stopTogether(a.StopMySQL, a.postgres.Stop, a.redis.Stop) }
+
+func stopTogether(stops ...func() error) error {
+	var wg sync.WaitGroup
+	errs := make([]error, len(stops))
+	for i, stop := range stops {
+		wg.Add(1)
+		go func() { defer wg.Done(); errs[i] = stop() }()
+	}
+	wg.Wait()
+	return errors.Join(errs...)
 }
 
 func (a *App) StopAll() error {
-	var wg sync.WaitGroup
-	errs := make([]error, 4)
-	for i, stop := range []func() error{a.StopWeb, a.StopMySQL, a.mailpit.Stop, a.redis.Stop} {
-		wg.Add(1)
-		go func(i int, stop func() error) { defer wg.Done(); errs[i] = stop() }(i, stop)
-	}
-	wg.Wait()
+	err := stopTogether(a.StopWeb, a.StopMySQL, a.postgres.Stop, a.mailpit.Stop, a.redis.Stop)
 	a.stopWorkers()
 	a.stopAllShares()
-	return errors.Join(errs...)
+	return err
 }
 
 // watch rescans the www folder periodically so new projects get vhosts.
@@ -673,6 +682,7 @@ func (a *App) watch() {
 			a.mysql.refresh()
 			a.mailpit.refresh()
 			a.redis.refresh()
+			a.postgres.refresh()
 			a.notifyFailures(failed)
 		}
 	}
@@ -696,7 +706,7 @@ func (a *App) notifyTask(t TaskView) {
 
 // notifyFailures reports each service once when it goes down by itself.
 func (a *App) notifyFailures(known map[string]bool) {
-	for name, p := range map[string]*Proc{"Apache": a.apache, "MySQL": a.mysql, "Mailpit": a.mailpit, "Redis": a.redis} {
+	for name, p := range map[string]*Proc{"Apache": a.apache, "MySQL": a.mysql, "PostgreSQL": a.postgres, "Mailpit": a.mailpit, "Redis": a.redis} {
 		st := p.Status()
 		down := st.State == "failed"
 		if down && !known[name] {

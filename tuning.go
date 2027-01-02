@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -433,5 +434,8 @@ func parseDefenderStatus(out string, paths, procs []string) string {
 // defenderTargets are the folders and process names Omni asks Defender to skip.
 func (a *App) defenderTargets(cfg *Config) (paths, procs []string) {
 	paths = []string{a.path("bin"), a.path("data"), a.path("tmp"), a.abs(cfg.WWWDir)}
+	if installed(a.postgresBin(cfg)) {
+		return paths, append(slices.Clone(defenderProcesses), "postgres.exe")
+	}
 	return paths, defenderProcesses
 }

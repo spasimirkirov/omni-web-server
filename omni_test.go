@@ -55,6 +55,7 @@ func TestDetectProject(t *testing.T) {
 		{[]string{"spark", "public/index.php"}, "codeigniter", "public"},
 		{[]string{"wp-config.php", "index.php"}, "wordpress", ""},
 		{[]string{"index.html"}, "static", ""},
+		{[]string{"package.json", "vite.config.js"}, "", ""},
 		{[]string{"public/index.php"}, "php", "public"},
 		{[]string{"index.php"}, "php", ""},
 	}
@@ -425,9 +426,9 @@ func TestShimsAndPendingOrder(t *testing.T) {
 	if vals[`PHP\8.3`]["Path"] == "" || vals[""]["ComposerPhar"] == "" || vals[""]["WWWDir"] != filepath.Join(root, "www") {
 		t.Fatalf("registry values: %v", vals)
 	}
-	items := []string{"tool:git", "composer", "redis", "php", "apache", "mysql"}
+	items := []string{"tool:git", "composer", "redis", "php", "postgres", "apache", "mysql"}
 	sort.SliceStable(items, func(i, j int) bool { return pendingRank(items[i]) < pendingRank(items[j]) })
-	if strings.Join(items, ",") != "apache,php,mysql,composer,redis,tool:git" {
+	if strings.Join(items, ",") != "apache,php,mysql,postgres,composer,redis,tool:git" {
 		t.Fatalf("pending order: %v", items)
 	}
 }

@@ -310,6 +310,9 @@ func (a *App) trayServices() []trayService {
 		}
 		out = append(out, trayService{"mysql", title})
 	}
+	if installed(a.postgresBin(cfg)) {
+		out = append(out, trayService{"postgres", "PostgreSQL"})
+	}
 	if installed(a.mailpitBin(cfg)) {
 		out = append(out, trayService{"mailpit", "Mailpit"})
 	}
@@ -320,7 +323,7 @@ func (a *App) trayServices() []trayService {
 }
 
 func (a *App) trayProc(name string) *Proc {
-	return map[string]*Proc{"apache": a.apache, "mysql": a.mysql, "mailpit": a.mailpit, "redis": a.redis}[name]
+	return map[string]*Proc{"apache": a.apache, "mysql": a.mysql, "postgres": a.postgres, "mailpit": a.mailpit, "redis": a.redis}[name]
 }
 
 func showTrayMenu(hwnd uintptr) {

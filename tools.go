@@ -233,11 +233,7 @@ func (a *App) listTools() []devTool {
 	var pkgs map[string]wingetPkg
 	checking := false
 	if runtime.GOOS == "windows" && findWinget() != "" {
-		ids := make([]string, len(devTools))
-		for i, t := range devTools {
-			ids[i] = t.Winget
-		}
-		pkgs, checking = wingetVersions.get(ids)
+		pkgs, checking = wingetVersions.get(wingetIDs())
 	}
 	for i := range out {
 		out[i].Path = detectTool(out[i].detect)

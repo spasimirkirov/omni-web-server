@@ -72,19 +72,20 @@ function hostURL(host, plain) {
   return "http://" + host + (p === 80 ? "" : ":" + p) + "/";
 }
 
-// The updates on the Overview tab, as "Apache 2.4.72".
-function pendingUpdates() {
-  return [...S.services.filter(s => s.installed && s.update).map(s => `${s.title} ${s.update}`),
-    ...(S.php || []).filter(p => p.update).map(p => `PHP ${p.update}`)];
-}
+// What "Update all" installs: everything except Omni Web Server itself.
+const pendingUpdates = () => (S.updates || []).filter(u => u.component);
+const updatingAll = () => (S.tasks || []).some(t => t.title === "Update all" && t.status === "running");
+const updateAllButton = cls => {
+  const n = pendingUpdates();
+  return updatingAll() ? `<button class="btn ${cls}" disabled>Updating…</button>`
+    : n.length > 1 ? `<button class="btn ${cls}" data-act="update-all" title="${esc(n.map(u => `${u.title} ${u.to}`).join(", "))}">Update all (${n.length})</button>` : "";
+};
 
 // ---------- rendering ----------
 function renderGlobal() {
   const anyRunning = S.services.some(s => s.status.state === "running");
-  const updating = (S.tasks || []).some(t => t.title === "Update all" && t.status === "running");
-  const updates = pendingUpdates();
   $("#global-actions").innerHTML = `
-    ${updating ? `<button class="btn" disabled>Updating…</button>` : updates.length > 1 ? `<button class="btn" data-act="update-all" title="${esc(updates.join(", "))}">Update all (${updates.length})</button>` : ""}
+    ${tab === "updates" ? "" : updateAllButton("")}
     <button class="btn primary" data-act="start-all">${anyRunning ? "Restart all" : "Start all"}</button>
     <button class="btn" data-act="stop-all">Stop all</button>`;
   renderFooter();
@@ -118,6 +119,9 @@ function renderNotices() {
   const count = $("#nav-activity-count");
   count.textContent = running;
   count.hidden = !running;
+  const news = (S.updates || []).length, newsEl = $("#nav-updates-count");
+  newsEl.textContent = news;
+  newsEl.hidden = !news;
   $("#tasks").innerHTML = tasks.length ? `<h2>Activity</h2><div class="panel" style="margin-bottom:12px">${tasks.map(t => `
     <div class="task">
       <div class="row"><strong>${esc(t.title)}</strong>${t.steps ? `<button class="btn small" data-task-open="${t.id}" data-site="${esc((t.title.match(/^Create (.+) \(/) || [])[1] || "")}">Details</button>` : ""}<span class="muted small">${esc(t.status === "running" ? t.message : t.status === "done" ? (t.message || "Done") : "Failed")}</span></div>
@@ -147,8 +151,9 @@ function svcRow(s) {
       apache: `<button class="btn small primary" data-install="apache">Install Apache</button>`,
       mailpit: `<button class="btn small primary" data-install="mailpit">Install Mailpit</button>`,
       redis: `<button class="btn small primary" data-install="redis">Install Redis</button>`,
+      postgres: `<button class="btn small primary" data-install="postgres">Install PostgreSQL 18</button>`,
     }[s.name];
-    const blurb = { mailpit: "Catches every email your apps send, with a web inbox.", redis: "Cache, queues and sessions for Laravel." }[s.name] || "";
+    const blurb = { mailpit: "Catches every email your apps send, with a web inbox.", redis: "Cache, queues and sessions for Laravel.", postgres: "A second database server, next to MySQL." }[s.name] || "";
     const win = S.platform === "windows";
     return svcLine({
       dot: "", name: s.title, state: "not installed", version: "", notes,
@@ -186,7 +191,7 @@ function phpRows() {
 // Apache and PHP serve the pages together, so they stand together.
 function servicesList() {
   const [first, ...rest] = S.services;
-  return `<div class="panel svc-list">${svcRow(first)}${phpRows()}${rest.map(svcRow).join("")}</div>`;
+  return `<div class="services">${svcRow(first)}${phpRows()}${rest.map(svcRow).join("")}</div>`;
 }
 
 function phpOptions(selected) {
@@ -219,13 +224,13 @@ function renderOverview(force) {
     ${urlFixNotice(sites)}
     <h2>Projects <span class="muted small" style="font-weight:400">${esc(S.settings.www_dir)}</span><span class="spacer"></span>
       ${sites.length ? `<input type="search" id="site-search" placeholder="Search projects (Ctrl+F)" aria-label="Search projects" value="${esc(siteFilter)}">` : ""}
-      <button class="btn small" data-act="rescan">Rescan</button>
-      ${npOpen ? "" : `<button class="btn small primary" data-act="new-project">New project</button>`}
-      <button class="btn small" data-act="add-site">Add vhost…</button></h2>
+      <button class="btn" data-act="rescan">Rescan</button>
+      <button class="btn" data-act="add-site">Add vhost…</button>
+      ${npOpen ? "" : `<button class="btn primary" data-act="new-project">New project</button>`}</h2>
     <div id="np-slot"></div>
     <div class="panel table-wrap">
-      ${sites.length ? `<table>
-        <thead><tr><th style="width:64px">Vhost</th><th>Project</th><th>URL</th><th>PHP / Node</th><th>Document root</th><th></th></tr></thead>
+      ${sites.length ? `<table class="sites${sites.some(hasNode) ? "" : " no-node"}">
+        <thead><tr><th>Vhost</th><th>Project</th><th>URL</th><th>PHP</th><th class="node">Node.js</th><th class="buttons"></th></tr></thead>
         <tbody>${sites.map(siteRow).join("")}</tbody>
       </table><div class="empty" id="site-none" hidden>No project matches the search.</div>` : `<div class="empty">No projects yet. Create a folder in <code>${esc(S.settings.www_dir)}</code> and it appears here${S.settings.auto_vhost ? " with a vhost already enabled" : ""}.</div>`}
     </div>
@@ -261,47 +266,72 @@ function warnIcon() {
 
 // Node.js of a project: the PC's, the one its .nvmrc names, or a chosen one.
 let nodeMajors = ["26", "24", "22", "20", "18"];
+const hasNode = s => s.has_node && !s.missing && S.platform === "windows";
 function nodeSelect(s) {
-  if (!s.has_node || s.missing || S.platform !== "windows") return "";
+  if (!hasNode(s)) return `<span class="muted none">–</span>`;
   const want = s.node_setting || s.node_file || "";
   const all = [...new Set([...nodeMajors, s.node_setting].filter(Boolean))].sort((a, b) => b - a);
   const title = want ? (s.node_version ? `Node.js ${s.node_version}, in the terminal of this project` : `Node.js ${want} is not installed`) : "The Node.js installed on this PC";
-  return `<div style="margin-top:4px"><select data-site-node="${esc(s.name)}" aria-label="Node.js version for ${esc(s.name)}" title="${esc(title)}">
-      <option value="" ${s.node_setting ? "" : "selected"}>${s.node_file ? `Node ${esc(s.node_file)} (.nvmrc)` : "Node of this PC"}</option>
+  return `<select class="small" data-site-node="${esc(s.name)}" aria-label="Node.js version for ${esc(s.name)}" title="${esc(title)}">
+      <option value="" ${s.node_setting ? "" : "selected"}>${s.node_file ? `${esc(s.node_file)} (.nvmrc)` : "Default"}</option>
       ${all.map(m => `<option value="${esc(m)}" ${s.node_setting === m ? "selected" : ""}>Node ${esc(m)}</option>`).join("")}</select>
-    ${want && !s.node_version ? `<button class="btn small primary" data-install="projectnode" data-version="${esc(want)}">Install Node ${esc(want)}</button>` : ""}</div>`;
+    ${want && !s.node_version ? `<button class="btn small primary" data-install="projectnode" data-version="${esc(want)}">Install Node ${esc(want)}</button>` : ""}`;
 }
 
-// The queue and the scheduler of a Laravel project.
-function workerSwitch(s, kind, label, title) {
-  const w = (S.workers && S.workers[s.name] || {})[kind];
-  const bad = w && (w.state === "failed" || w.state === "restarting");
-  return `<label class="small muted" title="${esc(title)}"><input type="checkbox" data-site-worker="${esc(s.name)}" data-kind="${kind}" ${s[kind] ? "checked" : ""}> ${label}</label>${w ? ` <button class="link small" data-log="${esc(w.log)}">log</button>` : ""}${bad ? `<div class="err">${label}: ${esc(w.error || w.state)}</div>` : ""}`;
+// The switches of a project, on a line of their own; errors of the queue and the
+// scheduler stand below them.
+function siteOptions(s) {
+  const errors = [];
+  const worker = (kind, label, title) => {
+    const w = (S.workers && S.workers[s.name] || {})[kind];
+    if (w && (w.state === "failed" || w.state === "restarting")) errors.push(`<div class="err">${label}: ${esc(w.error || w.state)}</div>`);
+    return `<span><label title="${esc(title)}"><input type="checkbox" data-site-worker="${esc(s.name)}" data-kind="${kind}" ${s[kind] ? "checked" : ""}>${label}</label>${w ? `<button class="link" data-log="${esc(w.log)}">log</button>` : ""}</span>`;
+  };
+  const laravel = s.framework === "laravel" && !s.missing;
+  const all = (laravel ? worker("queue", "Queue", "Runs php artisan queue:listen while the sites run; jobs use the newest code.")
+      + worker("schedule", "Scheduler", "Runs php artisan schedule:work while the sites run.") : "")
+    + (s.fast_rewrite_ok ? `<span><label title="Plus: Apache stops looking for .htaccess files on every request, which is faster. Minus: rules in this project's .htaccess are ignored (the framework's front controller still works)."><input type="checkbox" data-site-fast="${esc(s.name)}" ${s.fast_rewrite ? "checked" : ""}>Skip .htaccess</label></span>` : "");
+  return all ? `<td class="options"><div class="site-opts">${all}</div>${errors.join("")}</td>` : "";
 }
 
 function siteRow(s) {
   const rel = s.docroot.startsWith(s.path) ? (s.docroot.slice(s.path.length).replace(/^[\\/]/, "") || ".") : s.docroot;
+  const shared = S.shares && s.name in S.shares;
   return `<tr data-site="${esc(s.name)}">
-    <td><label class="switch" title="${s.enabled ? "Disable" : "Enable"} vhost"><input type="checkbox" data-site-toggle="${esc(s.name)}" ${s.enabled ? "checked" : ""} ${s.missing ? "disabled" : ""}><span></span></label></td>
-    <td><strong>${esc(s.name)}</strong> <span class="badge ${esc(s.framework)}">${esc(s.framework)}</span>${s.external ? ` <span class="badge" title="${esc(s.path)}">external</span>` : ""}
-      ${s.warning ? `<div class="err">${esc(s.warning)}</div>` : ""}
-      ${s.fast_rewrite_ok ? `<label class="small muted" title="Plus: Apache stops looking for .htaccess files on every request. Minus: rules in this project's .htaccess are ignored (the framework's front controller still works)."><input type="checkbox" data-site-fast="${esc(s.name)}" ${s.fast_rewrite ? "checked" : ""}> Skip .htaccess (faster)</label>` : ""}
-      ${s.framework === "laravel" && !s.missing ? `<div>${workerSwitch(s, "queue", "Queue", "Runs php artisan queue:listen while the sites run; jobs use the newest code.")} &nbsp; ${workerSwitch(s, "schedule", "Scheduler", "Runs php artisan schedule:work while the sites run.")}</div>` : ""}
-      ${S.shares && S.shares[s.name] ? `<div class="small">Public: <a href="${esc(S.shares[s.name])}" target="_blank" rel="noopener">${esc(S.shares[s.name])}</a></div>` : (S.shares && s.name in S.shares ? `<div class="small muted">Starting tunnel…</div>` : "")}</td>
-    <td>${s.enabled && !s.missing ? `<a href="${esc(hostURL(s.host))}" target="_blank" rel="noopener">${S.settings.ssl && S.ssl.ca && !S.ssl.error ? lockIcon() : ""}${esc(s.host)}</a>` : `<span class="muted">${esc(s.host)}</span>`}${s.url_mismatch && s.url_mismatch.length ? ` <span class="url-warn" tabindex="0" role="img" aria-label="${esc(urlWarnTitle(s))}" title="${esc(urlWarnTitle(s))}">${warnIcon()}</span>` : ""}</td>
-    <td><select data-site-php="${esc(s.name)}" aria-label="PHP version for ${esc(s.name)}">${phpOptions(s.php_setting)}</select>${nodeSelect(s)}</td>
-    <td class="path mono" title="${esc(s.docroot)}">${esc(rel)}${s.docroot_override ? ` <span class="badge">custom</span>` : ""}</td>
-    <td style="white-space:nowrap;text-align:right">
+    <td><label title="${s.enabled ? "Disable" : "Enable"} vhost"><input type="checkbox" aria-label="Vhost of ${esc(s.name)}" data-site-toggle="${esc(s.name)}" ${s.enabled ? "checked" : ""} ${s.missing ? "disabled" : ""}></label></td>
+    <td><div class="site-name"><strong title="Document root: ${esc(s.docroot)}">${esc(s.name)}</strong>${s.framework ? `<span class="badge ${esc(s.framework)}">${esc(s.framework)}</span>` : ""}${s.external ? `<span class="badge" title="${esc(s.path)}">external</span>` : ""}</div>
+      ${rel === "." ? "" : `<div class="site-sub mono" title="Document root: ${esc(s.docroot)}">${esc(rel)}${s.docroot_override ? " (custom)" : ""}</div>`}
+      ${s.warning ? `<div class="err">${esc(s.warning)}</div>` : ""}</td>
+    <td class="url">${s.enabled && !s.missing ? `<a href="${esc(hostURL(s.host))}" target="_blank" rel="noopener">${S.settings.ssl && S.ssl.ca && !S.ssl.error ? lockIcon() : ""}${esc(s.host)}</a>` : `<span class="muted">${esc(s.host)}</span>`}${s.url_mismatch && s.url_mismatch.length ? ` <span class="url-warn" tabindex="0" role="img" aria-label="${esc(urlWarnTitle(s))}" title="${esc(urlWarnTitle(s))}">${warnIcon()}</span>` : ""}
+      ${shared ? (S.shares[s.name] ? `<div class="site-sub" title="${esc(S.shares[s.name])}">Public: <a href="${esc(S.shares[s.name])}" target="_blank" rel="noopener">${esc(S.shares[s.name].replace("https://", ""))}</a></div>` : `<div class="site-sub">Starting tunnel…</div>`) : ""}</td>
+    <td class="run"><select class="small" data-site-php="${esc(s.name)}" aria-label="PHP version for ${esc(s.name)}">${phpOptions(s.php_setting)}</select></td>
+    <td class="run node">${nodeSelect(s)}</td>
+    <td class="buttons"><div>
       ${s.framework === "wordpress" && !s.missing ? `<button class="btn small" data-wp-open="${esc(s.name)}" title="Debug mode, site address, permalinks, admin password…">WordPress</button>` : ""}
       <button class="btn small" data-site-root="${esc(s.name)}" title="Change document root">Root</button>
       <button class="btn small" data-site-open="${esc(s.name)}" data-what="folder" title="Open folder">Folder</button>
-      ${s.enabled && !s.missing ? (S.shares && s.name in S.shares
+      ${s.enabled && !s.missing ? (shared
         ? `<button class="btn small" data-share="${esc(s.name)}" data-on="0" title="Stop sharing">Stop share</button>`
         : `<button class="btn small" data-share="${esc(s.name)}" data-on="1" title="Public https URL through Cloudflare">Share</button>`) : ""}
       ${S.platform === "windows" ? `<button class="btn small" data-site-open="${esc(s.name)}" data-what="terminal" title="Terminal with PHP and the project's Node.js on PATH">Terminal</button>` : ""}
       ${s.external ? `<button class="btn small danger" data-site-remove="${esc(s.name)}">Remove</button>` : ""}
-    </td>
+    </div></td>
+    ${siteOptions(s)}
   </tr>`;
+}
+
+// inColumns groups each h2 with what follows it and puts the groups in two
+// columns; the headings in right go to the second one.
+function inColumns(el, right) {
+  const cols = document.createElement("div"), a = document.createElement("div"), b = document.createElement("div");
+  cols.className = "cols page";
+  cols.append(a, b);
+  let to = a;
+  for (const n of [...el.children]) {
+    if (n.tagName === "H2") to = right.includes(n.dataset.col || n.firstChild.textContent.trim()) ? b : a;
+    to.appendChild(n);
+  }
+  el.appendChild(cols);
 }
 
 function lockIcon() {
@@ -315,8 +345,8 @@ function renderPHP(force) {
   const vs = S.php || [];
   el.innerHTML = `
     <h2>Installed versions<span class="spacer"></span>
-      <button class="btn small primary" data-act="php-install">Install version…</button>
-      <button class="btn small" data-act="php-add">Add existing folder…</button></h2>
+      <button class="btn primary" data-act="php-install">Install version…</button>
+      <button class="btn" data-act="php-add">Add existing folder…</button></h2>
     ${vs.length ? "" : `<div class="panel empty">No PHP installed yet.</div>`}
     ${vs.slice().reverse().map(phpVersionCard).join("")}
     ${vs.length ? `<p class="muted small"><code>php</code>, <code>php83</code>, … in any terminal use the same php.ini as the web server (see the Tools tab).</p>` : ""}`;
@@ -359,10 +389,11 @@ function phpVersionCard(p) {
       <div class="muted small mono" style="word-break:break-all">${esc(p.path)}<br>php.ini: ${esc(p.ini_path)}</div>
       <div class="section-title row">Extensions <input type="text" placeholder="Filter…" value="${esc(phpFilter)}" id="ext-filter-${esc(p.minor)}" data-ext-filter="${esc(p.minor)}" style="width:160px;font-weight:400"></div>
       <div class="exts">${toggles.map(e => `
-        ${e.missing ? `<span class="ext ext-missing" title="Switched on, but its DLL is not in this PHP build${(p.pecl || []).some(x => x.name === e.name) ? ". Download it again under PECL extensions below." : "."}"><span class="n">${esc(e.name)}</span><span class="badge">missing</span><button class="btn small" data-ext-off="${esc(e.name)}" data-minor="${esc(p.minor)}" title="Switch it off">Off</button></span>` : `<label class="ext"><span class="switch"><input type="checkbox" data-ext="${esc(e.name)}" data-minor="${esc(p.minor)}" ${e.enabled ? "checked" : ""}><span></span></span><span class="n">${esc(e.name)}</span></label>`}`).join("") || `<span class="muted small">No matching extensions.</span>`}
+        ${e.missing ? `<span class="ext ext-missing" title="Switched on, but its DLL is not in this PHP build${(p.pecl || []).some(x => x.name === e.name) ? ". Download it again under PECL extensions below." : "."}"><span class="n">${esc(e.name)}</span><span class="badge">missing</span><button class="btn small" data-ext-off="${esc(e.name)}" data-minor="${esc(p.minor)}" title="Switch it off">Off</button></span>` : `<label class="ext"><input type="checkbox" data-ext="${esc(e.name)}" data-minor="${esc(p.minor)}" ${e.enabled ? "checked" : ""}><span class="n">${esc(e.name)}</span></label>`}`).join("") || `<span class="muted small">No matching extensions.</span>`}
       </div>
       ${builtin.length ? `<div class="hint" style="margin-top:8px">Built in: ${builtin.map(e => esc(e.name)).join(", ")}</div>` : ""}
       ${S.platform === "windows" ? peclSection(p) : ""}
+      <div class="cols"><div>
       <div class="section-title">Workers and debugging</div>
       <div class="form-grid">
         <label>Workers</label><div><span class="small">${p.workers} (recommended for this PC: ${S.settings.tuning.workers_recommended})</span>
@@ -372,6 +403,7 @@ function phpVersionCard(p) {
         ${p.xdebug_on ? `<label>Xdebug debug mode</label><div><select data-php-xdebug="${esc(p.minor)}">${["off", "debug", "develop", "debug,develop", "coverage"].map(m => `<option value="${m}" ${p.xdebug_mode === m ? "selected" : ""}>${m}</option>`).join("")}</select>
           <div class="hint">off (default): Xdebug is loaded but costs almost nothing; PHP runs at normal speed, also artisan and tests. debug: step debugging, starts with XDEBUG_TRIGGER (port 9003), slower. develop: nicer var_dump and stack traces, slower on every request. debug,develop: both. coverage: code coverage for PHPUnit, slower. Switch it on only while you need it. Save with the button below.</div></div>` : ""}
       </div>
+      </div><div>
       <div class="section-title">php.ini settings</div>
       <div class="kv" data-ini="${esc(p.minor)}">
         ${ini.map(([k, v]) => iniRow(k, v)).join("")}
@@ -379,6 +411,7 @@ function phpVersionCard(p) {
       </div>
       <div class="row" style="margin-top:8px"><button class="btn small primary" data-ini-save="${esc(p.minor)}">Save settings</button>
         <span class="hint">Defaults: ${Object.entries(p.ini_defaults || {}).filter(([k]) => !(k in (p.ini || {}))).map(([k, v]) => `${esc(k)}=${esc(v)}`).join(", ")}</span></div>
+      </div></div>
     </div>
   </div>`;
 }
@@ -528,12 +561,12 @@ async function renderTools(reload) {
     </div>
     <h2>Terminal &amp; IDE access</h2>
     <div class="panel pad"><div class="form-grid">
-      <label>Add to PATH</label><div><label class="switch"><input type="checkbox" data-setting="add_to_path" ${S.settings.add_to_path ? "checked" : ""}><span></span></label>
+      <label>Add to PATH</label><div><label><input type="checkbox" data-setting="add_to_path" ${S.settings.add_to_path ? "checked" : ""}></label>
         <div class="hint">Puts <code class="mono">${esc(S.shims_dir)}</code> on your user PATH, so terminals, PhpStorm and VS Code find:</div>
         <div class="mono small" style="margin-top:4px">${(T.shims || []).map(esc).join(" · ") || "nothing yet"}</div></div>
       ${win ? `<label>Registry</label><div class="small"><code>HKCU\\Software\\OmniWebServer</code> lists the install folder, www folder and the path of every PHP version, MySQL, Apache, Redis and Mailpit. <code>%OMNI_WEB_SERVER_HOME%</code> points to the install folder.</div>` : ""}
     </div></div>
-    ${Object.entries(cats).map(([cat, list]) => `
+    <div class="cols">${Object.entries(cats).map(([cat, list]) => `<div>
       <h2>${esc(cat)}</h2>
       <div class="panel table-wrap"><table><tbody>
         ${list.map(t => `<tr>
@@ -542,7 +575,7 @@ async function renderTools(reload) {
           <td style="text-align:right;white-space:nowrap">${t.installed ? (win && t.available ? `<button class="btn small primary" data-install="toolupdate" data-version="${esc(t.id)}" title="Runs winget upgrade silently. Plus: you get ${esc(t.available)}. Minus: the installer may close ${esc(t.name)} if it is running, so save your work first; Windows may ask for administrator rights.">Update to ${esc(t.available)}</button>` : "") : (win ? `<button class="btn small primary" data-install="tool" data-version="${esc(t.id)}" title="Installs it system-wide with winget. Plus: works without Omni Web Server. Minus: a download of tens to hundreds of MB; Windows may ask for administrator rights.">Install</button>` : "")}
             <a class="btn small" href="${esc(t.url)}" target="_blank" rel="noopener">Website</a></td>
         </tr>`).join("")}
-      </tbody></table></div>`).join("")}
+      </tbody></table></div></div>`).join("")}</div>
     <p class="muted small">Windows apps are installed with winget (App Installer, built into Windows 11). <button class="btn small" data-act="tools-refresh">Check again</button></p>`;
 }
 
@@ -557,7 +590,7 @@ async function renderLogs() {
       <select id="log-name">${names.map(n => `<option ${n === logName ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
       <input type="search" id="log-search" placeholder="Show lines with… (Ctrl+F)" aria-label="Filter log lines" value="${esc(logFilter)}">
       <button class="btn" data-act="log-refresh">Refresh</button>
-      <label class="row small muted"><span class="switch"><input type="checkbox" id="log-follow" ${logTimer ? "checked" : ""}><span></span></span>Follow</label>
+      <label class="small muted"><input type="checkbox" id="log-follow" ${logTimer ? "checked" : ""}>Follow</label>
     </div>
     <div class="panel"><pre class="log" id="log-text">Loading…</pre></div>`;
   await loadLog();
@@ -616,8 +649,9 @@ function sslStatusHTML() {
 function renderSettings() {
   const st = S.settings;
   const tn = st.tuning;
-  const swt = (key, label, hint) => `<label>${label}</label><div><label class="switch"><input type="checkbox" data-setting="${key}" ${tn[key] ? "checked" : ""}><span></span></label><div class="hint">${hint}</div></div>`;
-  const sw = (key, label, hint) => `<label>${label}</label><div><label class="switch"><input type="checkbox" data-setting="${key}" ${st[key] ? "checked" : ""}><span></span></label>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
+  const pg = S.services.find(s => s.name === "postgres");
+  const swt = (key, label, hint) => `<label>${label}</label><div><label><input type="checkbox" data-setting="${key}" ${tn[key] ? "checked" : ""}></label><div class="hint">${hint}</div></div>`;
+  const sw = (key, label, hint) => `<label>${label}</label><div><label><input type="checkbox" data-setting="${key}" ${st[key] ? "checked" : ""}></label>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
   $("#tab-settings").innerHTML = `
     <h2>Virtual hosts</h2>
     <div class="panel pad"><div class="form-grid">
@@ -638,7 +672,7 @@ function renderSettings() {
       ${swt("opcache_cli", "OPcache for command line", "Plus: repeated artisan, composer and PHPUnit runs start faster (compiled files are kept in tmp\\opcache). Minus: the cache folder grows, and its deep folder names can hit the 260 character path limit on very deep vendor trees. Only the php and composer shims use it; the web workers are not affected.")}
       ${swt("log_static", "Log static files", "Off (default): css, js, images and fonts are left out of apache_access.log, so it stays small. On: every request is logged, which helps when debugging missing assets. The log is rotated at 10 MB (3 old files are kept).")}
       ${swt("http2", "HTTP/2 on HTTPS sites", "Plus: browsers load many assets over one connection, faster. Minus: HTTP/1.1 tools show slightly different timing. Used only when HTTPS is on and Apache has mod_http2.")}
-      ${swt("fast_db", "Fast dev database", "Off (default). On: no binary log, commits are not flushed to disk each time, a bigger buffer pool and, on MySQL, performance_schema off. Plus: much faster migrations, seeders and tests. Minus: if Windows crashes, up to 1 second of writes can be lost, and there is no point-in-time recovery. Restart " + (st.mysql_flavor === "mariadb" ? "MariaDB" : "MySQL") + " after changing it.")}
+      ${swt("fast_db", "Fast dev database", "Off (default). On: no binary log, commits are not flushed to disk each time, a bigger buffer pool and, on MySQL, performance_schema off. Plus: much faster migrations, seeders and tests. Minus: if Windows crashes, up to 1 second of writes can be lost, and there is no point-in-time recovery. PostgreSQL: commits do not wait for the disk. Restart " + (st.mysql_flavor === "mariadb" ? "MariaDB" : "MySQL") + (pg && pg.installed ? " and PostgreSQL" : "") + " after changing it.")}
       ${tn.fast_db ? `<label for="s-pool">InnoDB buffer pool</label><div><select id="s-pool" data-setting-val="innodb_buffer_pool">${["256M", "512M", "1G", "2G", "4G"].map(v => `<option ${tn.innodb_buffer_pool === v ? "selected" : ""}>${v}</option>`).join("")}</select>
         <div class="hint">${tn.pool_recommended_mb ? `Recommended for this PC (${Math.round(tn.ram_mb / 1024)} GB RAM): ${tn.pool_recommended_mb >= 1024 ? tn.pool_recommended_mb / 1024 + "G" : tn.pool_recommended_mb + "M"}. ` : ""}Plus: more data is cached, faster queries. Minus: that much RAM is reserved for the database. Default 512M.</div></div>` : ""}
       ${swt("redis_persist", "Keep Redis data across restarts", "Off (default): no snapshots. Plus: no stalls (the Windows build emulates fork, which is slow). Minus: cache, sessions and queued jobs are gone when Redis restarts. On: snapshots every 15 min / 5 min, the opposite trade-off. Restart Redis after changing it.")}
@@ -657,19 +691,25 @@ function renderSettings() {
         <div class="hint">Connect with any MySQL client, for example HeidiSQL or DBeaver from the Tools tab.</div></div>
       <label>Root password</label><div><button class="btn" data-act="root-pass">Change root password…</button></div>
     </div></div>
+    ${pg && pg.installed ? `<h2>PostgreSQL</h2>
+    <div class="panel pad"><div class="form-grid">
+      <label>Connection</label><div><div class="mono small">DB_CONNECTION=pgsql<br>DB_HOST=127.0.0.1<br>DB_PORT=${st.postgres_port}<br>DB_USERNAME=postgres<br>DB_PASSWORD=</div>
+        <div class="hint">No password is needed, and only this PC can connect. Any PostgreSQL client works, for example DBeaver from the Tools tab.</div></div>
+    </div></div>` : ""}
     <h2>Ports</h2>
     <div class="panel pad"><div class="form-grid">
       <label for="s-http">Apache (HTTP)</label><div><input type="number" id="s-http" value="${st.http_port}" style="width:110px"></div>
       <label for="s-https">Apache (HTTPS)</label><div><input type="number" id="s-https" value="${st.https_port}" style="width:110px"></div>
       <label for="s-mysql">MySQL</label><div><input type="number" id="s-mysql" value="${st.mysql_port}" style="width:110px"></div>
+      ${pg && pg.installed ? `<label for="s-pg">PostgreSQL</label><div><input type="number" id="s-pg" value="${st.postgres_port}" style="width:110px"></div>` : ""}
       <label for="s-dns">Wildcard DNS</label><div><input type="number" id="s-dns" value="${st.dns_port}" style="width:110px"><div class="hint">Windows requires 53.</div></div>
       <label for="s-dash">Dashboard</label><div><input type="number" id="s-dash" value="${st.dashboard_port}" style="width:110px"><div class="hint">Takes effect after restarting Omni Web Server.</div></div>
       <label></label><div><button class="btn primary" data-act="save-ports">Save ports</button></div>
     </div></div>
     <h2>Updates</h2>
     <div class="panel pad"><div class="form-grid">
-      <label>Check for updates</label><div><label class="switch"><input type="checkbox" data-setting="check_updates" ${S.update.enabled ? "checked" : ""}><span></span></label>
-        <div class="hint">Asks GitHub once a day whether a newer version exists, the makers of PHP, MySQL, Apache, Redis and Mailpit for theirs and, while this window is open, getcomposer.org for Composer. Nothing about you or your projects is sent. Nothing is installed until you choose Update now.</div></div>
+      <label>Check for updates</label><div><label><input type="checkbox" data-setting="check_updates" ${S.update.enabled ? "checked" : ""}></label>
+        <div class="hint">Asks GitHub once a day whether a newer version exists, the makers of PHP, MySQL, PostgreSQL, Apache, Redis and Mailpit for theirs, getcomposer.org for Composer and winget for the programs on the Tools tab. Nothing about you or your projects is sent. Nothing is installed until you choose Update now.</div></div>
       <label>Version</label><div class="row"><span class="mono small">v${esc(S.version)}</span>
         <span class="small ${S.update.error ? "err" : "muted"}">${S.update.error ? "Last check failed: " + esc(S.update.error)
           : S.update.available ? `Version ${esc(S.update.version)} is available. <a href="${esc(S.update.url)}" target="_blank" rel="noopener">${S.update.can_install ? "What's new" : "Download"}</a>`
@@ -680,11 +720,12 @@ function renderSettings() {
     <h2>Startup</h2>
     <div class="panel pad"><div class="form-grid">
       ${S.platform === "windows" ? `<label>Start with Windows</label><div id="autorun-box"><span class="muted small">Checking…</span></div>` : ""}
-      ${sw("autostart", "Start services", "Start Apache, PHP and MySQL when Omni Web Server starts.")}
+      ${sw("autostart", "Start services", "Start Apache, PHP, the databases and the other services when Omni Web Server starts.")}
       ${S.platform === "windows" ? sw("run_as_admin", "Run as administrator", "Not recommended. On: one Windows prompt at the start, none later for the hosts file and DNS, but PHP and every site and Composer package then run with full rights on this PC. Off: a small helper changes only the hosts file and the DNS rule; without it (portable zip) Windows asks. Takes effect the next time the server starts.") : ""}
       ${sw("open_browser", "Open window", "Show Omni Web Server when <code>ows.exe</code> is started by hand.")}
       <label>Omni Web Server</label><div class="row"><span class="mono small muted">${esc(S.root)} · v${esc(S.version)}</span><button class="btn danger" data-act="quit">Quit Omni Web Server</button></div>
     </div></div>`;
+  inColumns($("#tab-settings"), ["Performance", "Updates", "Startup"]);
   if (S.platform === "windows") { loadDefender(); loadAutorun(); }
 }
 
@@ -697,7 +738,7 @@ async function loadAutorun() {
     if (!r.exe_exists) note = `<div class="notice warn" style="margin-top:6px">${warnIcon()} <code>${esc(r.exe)}</code> is missing. Windows Defender sometimes removes it by mistake (it starts at sign-in without a console window and is not code-signed), and takes the Start menu shortcut and this startup entry with it. Restore it in Windows Security → Virus &amp; threat protection → Protection history (Actions → Restore), or reinstall Omni Web Server, then switch this on again.</div>`;
     else if (r.disabled_by_user) note = `<div class="hint">Switched off in Task Manager → Startup apps. Switching it on here enables it again.</div>`;
     else if (r.stale) note = `<div class="hint">The entry starts <code>${esc(r.command)}</code>. Switch it off and on to point it at this installation.</div>`;
-    box.innerHTML = `<label class="switch"><input type="checkbox" data-autorun ${r.enabled && !r.disabled_by_user ? "checked" : ""} ${!r.exe_exists && !r.enabled ? "disabled" : ""}><span></span></label>
+    box.innerHTML = `<label><input type="checkbox" data-autorun ${r.enabled && !r.disabled_by_user ? "checked" : ""} ${!r.exe_exists && !r.enabled ? "disabled" : ""}></label>
       <div class="hint">Start Omni Web Server in the background when you sign in. Together with "Start services", your sites are up right after sign-in.</div>${note}`;
   } catch (e) { box.textContent = e.message; }
 }
@@ -720,6 +761,7 @@ function render() {
   renderNotices();
   if (tab === "overview") renderOverview();
   if (tab === "php") renderPHP(false);
+  if (tab === "updates") renderUpdates();
   if (tab === "tools" && !(document.activeElement && document.activeElement.tagName === "SELECT")) renderTools(false);
 }
 
@@ -762,42 +804,90 @@ function showTab(name) {
   tab = name;
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("active", b.dataset.tab === name);
   for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "tab-" + name;
+  if (S) renderGlobal();
   if (name === "overview") renderOverview();
   if (name === "php") renderPHP(true);
   if (name === "databases") renderDatabases();
   if (name === "tools") renderTools(true);
+  if (name === "updates") { renderUpdates(); askTools(); }
   if (name === "import") renderImport(false);
   if (name === "logs") renderLogs();
   if (name === "settings") renderSettings();
   try { localStorage.setItem("omni-tab", name); } catch (e) {}
 }
 
+// ---------- updates ----------
+function renderUpdates() {
+  const u = S.update || {}, list = S.updates || [], all = updatingAll();
+  const button = x => {
+    if (x.group === "app") return `<a class="btn small" href="${esc(u.url)}" target="_blank" rel="noopener">What's new${u.can_install ? "" : " &amp; download"}</a>
+      ${u.can_install ? `<button class="btn small primary" data-act="update-install">Update</button>` : ""}`;
+    const svc = { mysqlupdate: "mysql", serviceupdate: x.version }[x.component];
+    return `<button class="btn small primary" ${all ? "disabled" : ""} ${svc ? `data-svc-update="${esc(svc)}" data-to="${esc(x.to)}"` : `data-install="${esc(x.component)}" data-version="${esc(x.version)}"`}>Update</button>`;
+  };
+  const info = { app: "Closes and opens again by itself", server: "", tool: "Installed by winget. Close the program first; Windows may ask for permission" };
+  const group = (title, id) => {
+    const items = list.filter(x => x.group === id);
+    return items.length ? `<h2>${title}</h2><div class="panel svc-list">${items.map(x => `<div class="svc-line">
+      <div class="who"><strong>${esc(x.title)}</strong></div><div class="ver">${esc(x.from)} → ${esc(x.to)}</div>
+      <div class="info">${info[id]}</div><div class="actions">${button(x)}</div></div>`).join("")}</div>` : "";
+  };
+  $("#tab-updates").innerHTML = `<h2>Updates <span class="spacer"></span>
+      <button class="btn" data-act="update-check">Check now</button>${updateAllButton("primary")}</h2>
+    ${u.error ? `<div class="notice warn">The last check failed: ${esc(u.error)}</div>` : ""}
+    ${list.length ? "" : `<div class="empty">${u.checked ? "Everything is up to date." : "No updates are known yet."}</div>`}
+    ${group("Omni Web Server", "app")}${group("Server", "server")}${group("Programs", "tool")}
+    <p class="muted small">${u.checked ? `Checked ${esc(new Date(u.checked).toLocaleString())}. ` : ""}${u.enabled ? "Checked once a day." : "The daily check is off: turn it on in Settings."}${
+      list.some(x => x.group === "app") && pendingUpdates().length ? " Omni Web Server has its own button, because it closes while it is updated." : ""}</p>`;
+}
+
+// Programs also update themselves, so their versions are read again (at most
+// every 5 minutes) when the tab opens.
+async function askTools() {
+  try { if ((await api("GET", "/api/tools")).some(t => t.checking)) setTimeout(() => { if (tab === "updates") refresh(); }, 8000); } catch (e) {}
+}
+
 // ---------- databases ----------
+// The installed database servers, MySQL (or MariaDB) first.
+function dbServers() {
+  return [["mysql", "mysql"], ["pgsql", "postgres"]].map(([id, name]) => {
+    const s = S && S.services.find(x => x.name === name);
+    return s && s.installed ? { id, title: s.title, on: s.status.state === "running" } : null;
+  }).filter(Boolean);
+}
+
 async function renderDatabases() {
   const box = $("#tab-databases");
-  const my = S && S.services.find(s => s.name === "mysql");
-  const on = !!my && my.status.state === "running";
+  const servers = dbServers(), running = servers.filter(s => s.on), several = servers.length > 1;
+  const title = id => (servers.find(s => s.id === id) || { title: id === "pgsql" ? "PostgreSQL" : "MySQL" }).title;
   let dbs = [], b = { backups: [] }, err = "";
-  try { b = await api("GET", "/api/backups"); if (on) dbs = await api("GET", "/api/databases"); } catch (e) { err = e.message; }
-  const last = n => b.backups.find(x => x.database === n);
+  try { b = await api("GET", "/api/backups"); } catch (e) { err = e.message; }
+  for (const s of running) {
+    try { dbs.push(...(await api("GET", "/api/databases?server=" + s.id)).map(name => ({ name, server: s.id }))); } catch (e) { err = `${s.title}: ${e.message}`; }
+  }
+  const last = d => b.backups.find(x => x.database === d.name && x.server === d.server);
+  const badge = id => several || id === "pgsql" ? `<span class="badge">${esc(title(id))}</span>` : "";
+  const off = servers.filter(s => !s.on).map(s => s.title).join(" and ");
   const when = x => new Date(x.time * 1000).toLocaleString();
   const size = n => n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + " KB" : (n / 1e6).toFixed(1) + " MB";
   const kind = { auto: "daily", before: "before a restore" };
   box.innerHTML = `<h2>Databases <span class="spacer"></span>
-      <button class="btn small" data-act="db-new" ${on ? "" : "disabled"}>New database</button>
-      <button class="btn small primary" data-act="db-backup-all" ${dbs.length ? "" : "disabled"}>Back up all</button></h2>
+      <button class="btn" data-act="db-new" ${running.length ? "" : "disabled"}>New database</button>
+      <button class="btn primary" data-act="db-backup-all" ${dbs.length ? "" : "disabled"}>Back up all</button></h2>
     ${err ? `<div class="notice error">${esc(err)}</div>` : ""}
-    ${!on ? `<div class="empty">The database server is not running. Start it on the Overview tab.</div>` : dbs.length ? `<div class="panel svc-list">${dbs.map(n => `<div class="svc-line">
-      <div class="who"><strong>${esc(n)}</strong></div><div class="ver"></div>
-      <div class="info">${last(n) ? "last backup " + esc(when(last(n))) : "no backup yet"}</div>
-      <div class="actions"><button class="btn small" data-db-backup="${esc(n)}">Back up</button></div></div>`).join("")}</div>` : `<div class="empty">No databases yet.</div>`}
+    ${off ? `<div class="notice warn">${esc(off)} ${servers.length - running.length > 1 ? "are" : "is"} not running. Start it on the Overview tab.</div>` : ""}
+    ${!running.length ? "" : dbs.length ? `<div class="panel svc-list">${dbs.map(d => `<div class="svc-line">
+      <div class="who"><strong>${esc(d.name)}</strong></div><div class="ver">${badge(d.server)}</div>
+      <div class="info">${last(d) ? "last backup " + esc(when(last(d))) : "no backup yet"}</div>
+      <div class="actions"><button class="btn small" data-db-backup="${esc(d.name)}" data-server="${d.server}">Back up</button></div></div>`).join("")}</div>` : `<div class="empty">No databases yet.</div>`}
     <h2>Backups</h2>
-    <div class="row" style="margin-bottom:10px"><label class="switch"><input type="checkbox" data-setting="daily_backup" ${b.daily ? "checked" : ""}><span></span></label>
+    <div class="row" style="margin-bottom:10px"><label><input type="checkbox" data-setting="daily_backup" ${b.daily ? "checked" : ""}></label>
       <span>Daily backup</span><span class="muted small">Keeps the last 7 of each database. All backups are in <code>${esc(b.folder)}</code>.</span></div>
     ${b.backups.length ? `<div class="panel svc-list">${b.backups.map(x => `<div class="svc-line">
-      <div class="who"><strong>${esc(x.database)}</strong></div><div class="ver">${size(x.size)}</div>
+      <div class="who"><strong>${esc(x.database)}</strong></div><div class="ver">${size(x.size)}${badge(x.server)}</div>
       <div class="info">${esc(when(x))}${x.kind ? " · " + kind[x.kind] : ""}</div>
-      <div class="actions"><button class="btn small" data-db-restore="${esc(x.file)}" ${on ? "" : "disabled"}>Restore</button><button class="btn small" data-db-delete="${esc(x.file)}">Delete</button></div></div>`).join("")}</div>` : `<div class="empty">No backups yet.</div>`}`;
+      <div class="actions"><button class="btn small" data-db-restore="${esc(x.file)}" ${running.some(s => s.id === x.server) ? "" : "disabled"}>Restore</button><button class="btn small" data-db-delete="${esc(x.file)}">Delete</button></div></div>`).join("")}</div>` : `<div class="empty">No backups yet.</div>`}`;
+  inColumns(box, ["Backups"]);
 }
 
 // ---------- dialogs ----------
@@ -952,7 +1042,7 @@ function wpHTML(w) {
     const id = "wpc-" + c.name;
     let input;
     if (c.custom) input = `<span class="mono small">${esc(c.raw)}</span> <span class="badge">set in code</span>`;
-    else if (c.kind === "bool") input = `<label class="switch"><input type="checkbox" id="${id}" data-wpc="${c.name}" data-orig="${esc(c.value)}" ${c.value === "true" ? "checked" : ""}><span></span></label>`;
+    else if (c.kind === "bool") input = `<label><input type="checkbox" id="${id}" data-wpc="${c.name}" data-orig="${esc(c.value)}" ${c.value === "true" ? "checked" : ""}></label>`;
     else input = `<select id="${id}" data-wpc="${c.name}" data-orig="${esc(c.value)}"><option value="">WordPress default (${esc(c.default)})</option>${c.options.map(o => `<option ${o === c.value ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
     return `<label for="${id}">${esc(c.label)}<div class="mono small muted" style="font-weight:400">${c.name}</div></label><div>${input}<div class="hint">${esc(c.hint)}</div></div>`;
   };
@@ -1057,11 +1147,13 @@ async function buildNewProject() {
   const r = await api("GET", "/api/templates");
   const tpls = r.templates, gitOK = r.git;
   let nodeOK = r.node;
-  let dbs = null; // existing databases, when MySQL runs
-  try { dbs = await api("GET", "/api/databases"); } catch (e) { dbs = null; }
+  const dbs = {}; // existing databases of each server that runs
+  const loadDBs = async () => { for (const s of dbServers()) try { dbs[s.id] = await api("GET", "/api/databases?server=" + s.id); } catch (e) { dbs[s.id] = null; } };
+  await loadDBs();
   const phps = (S.php || []).map(p => p.minor);
   const defPHP = S.settings.default_php;
-  const mysqlOK = (S.services.find(s => s.name === "mysql") || {}).installed;
+  const servers = dbServers(), mysqlOK = servers.some(s => s.id === "mysql");
+  const dbServer = () => $f("db_server")?.value || (servers[0] || {}).id;
   const row = (label, input, hint = "", id = "") => `<label${id ? ` id="${id}"` : ""}>${label}</label><div>${input}${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
 
   npPanel = document.createElement("div");
@@ -1073,7 +1165,7 @@ async function buildNewProject() {
       <div id="np-git-top" style="display:none">
         ${row("Repository URL", `<input type="text" class="wide" name="repo" placeholder="https://github.com/user/repo.git" autocomplete="off" spellcheck="false">`, "https:// or ssh, for example git@github.com:user/repo.git.")}
         ${row("Branch or tag", `<input type="text" name="branch" placeholder="default branch" autocomplete="off" spellcheck="false" style="width:260px">`, "Optional. Empty uses the default branch of the repository.")}
-        ${row("Clone", `<label class="row" style="gap:8px;font-weight:400"><input type="checkbox" name="shallow"> Shallow clone (--depth 1)</label>`, "Plus: faster and smaller. Minus: no full history, so log, blame and old branches are missing.")}
+        ${row("Clone", `<label style="font-weight:400"><input type="checkbox" name="shallow"> Shallow clone (--depth 1)</label>`, "Plus: faster and smaller. Minus: no full history, so log, blame and old branches are missing.")}
         <span id="np-git-missing-label" hidden>Git</span><div id="np-git-missing" hidden></div>
       </div>
       <div id="np-tpl" style="display:contents">
@@ -1086,17 +1178,17 @@ async function buildNewProject() {
       <span id="np-node-label" hidden>Node.js</span><div id="np-node" hidden></div>
       <div id="np-git-opts" style="display:none">
         <span>After cloning</span><div>
-          <label class="row" style="gap:8px;font-weight:400"><input type="checkbox" name="composer"> Install PHP packages (composer install)</label>
+          <label style="font-weight:400"><input type="checkbox" name="composer"> Install PHP packages (composer install)</label>
           <div class="hint">Plus: vendor/ is ready. Minus: can take minutes. Runs only if composer.json exists.</div>
-          <label class="row" style="gap:8px;font-weight:400;margin-top:8px"><input type="checkbox" name="env"> Laravel: copy .env.example to .env and generate the app key</label>
+          <label style="font-weight:400;margin-top:8px"><input type="checkbox" name="env"> Laravel: copy .env.example to .env and generate the app key</label>
           <div class="hint">Plus: the app boots without manual setup. Minus: the key is new, so old encrypted data will not open. Runs only if .env.example and artisan exist; the key also needs composer install.</div>
-          <label class="row" style="gap:8px;font-weight:400;margin-top:8px"><input type="checkbox" name="npm"> Install npm packages (npm install)</label>
+          <label style="font-weight:400;margin-top:8px"><input type="checkbox" name="npm"> Install npm packages (npm install)</label>
           <div class="hint">Plus: node_modules/ is ready for the front end. Minus: slow and big, and needs Node.js. Runs only if package.json exists.</div>
         </div>
       </div>
       <span id="np-db-label">Database</span><div id="np-db"></div>
       <div id="np-extra" style="display:contents"></div>
-      ${row("Git", gitOK ? `<label class="row" style="gap:8px;font-weight:400"><input type="checkbox" name="git" checked> Initialize a Git repository (git init + first commit)</label>` : `<span class="muted small">Install Git from the Tools tab to start projects with a repository.</span>`, "", "np-git-row")}
+      ${row("Git", gitOK ? `<label style="font-weight:400"><input type="checkbox" name="git" checked> Initialize a Git repository (git init + first commit)</label>` : `<span class="muted small">Install Git from the Tools tab to start projects with a repository.</span>`, "", "np-git-row")}
     </div>
     <div class="notice error" id="np-error" hidden></div>
     <div class="row np-foot"><span class="spacer"></span><button type="button" class="btn" data-act="new-project">Cancel</button><button type="submit" class="btn primary" id="np-create">Create project</button></div>
@@ -1115,7 +1207,7 @@ async function buildNewProject() {
     $p("#np-php-warn").textContent = git ? (gitNeedsPHP && !phps.length ? "Composer and artisan need PHP: install a version on the PHP tab first." : "")
       : t.id !== "html" && need && !phpOK(need, $f("php").value) ? `This version needs PHP ${need}. Choose another PHP version, or install one on the PHP tab.` : "";
     const db = $f("database"), useDB = $f("use_db");
-    const taken = db && !db.disabled && (!useDB || useDB.checked) && dbs && dbs.some(d => d.toLowerCase() === db.value.trim().toLowerCase());
+    const taken = db && !db.disabled && (!useDB || useDB.checked) && dbs[dbServer()] && dbs[dbServer()].some(d => d.toLowerCase() === db.value.trim().toLowerCase());
     if ($p("#np-db-warn")) $p("#np-db-warn").textContent = taken ? `A database named ${db.value.trim()} already exists. Choose another name.` : "";
     const name = $f("name").value.trim();
     const siteTaken = name && (S.sites || []).some(s => s.name.toLowerCase() === name.toLowerCase());
@@ -1141,7 +1233,7 @@ async function buildNewProject() {
     const showEl = (el, on) => { el.style.display = on ? "contents" : "none"; };
     showEl($p("#np-tpl"), !git); showEl($p("#np-git-top"), git); showEl($p("#np-git-opts"), git);
     $f("repo").required = git;
-    $p("#np-source-hint").textContent = git ? "Clones a repository into the www folder. Nothing runs after the clone unless you tick it." : "A ready-made starter, fully set up.";
+    $p("#np-source-hint").textContent = git ? "Clones a repository into the www folder. Nothing runs after the clone unless you switch it on." : "A ready-made starter, fully set up.";
     $p("#np-desc").textContent = t.description;
     const versions = t.error ? `<div class="notice warn">Could not load the versions: ${esc(t.error)}</div>`
       : t.versions.length ? `<select name="version" class="wide">${t.versions.map(v => `<option value="${esc(v.version)}" data-php="${esc(v.php || "")}">${esc(v.label)}${v.php ? " · PHP " + esc(v.php) : ""}</option>`).join("")}</select>` : "";
@@ -1150,17 +1242,20 @@ async function buildNewProject() {
     $p("#np-php-label").hidden = $p("#np-php-label").nextElementSibling.hidden = !git && t.id === "html";
     const needDB = !git && t.id === "wordpress";
     const useDBOn = git ? !fresh && !!$f("use_db")?.checked : needDB || $f("use_db")?.checked !== false;
-    const dbHTML = !git && !t.database ? "" : !mysqlOK ? `<span class="muted small">${needDB ? "WordPress needs MySQL: install it on the Overview tab first." : "Install MySQL on the Overview tab to create a database."}</span>`
-      : `<label class="row" style="gap:8px;font-weight:400"><input type="checkbox" name="use_db" ${useDBOn ? "checked" : ""} ${needDB ? "disabled" : ""}> Create a MySQL database</label>
-         <input type="text" name="database" pattern="[A-Za-z0-9_$-]{1,64}" value="${esc($f("database")?.value || slugDB(name))}" autocomplete="off" style="width:260px;margin-top:6px" ${useDBOn ? "" : "disabled"}>
+    const choices = servers.filter(s => !needDB || s.id === "mysql");
+    const chosen = (choices.find(s => s.id === dbServer()) || choices[0] || {}).id;
+    const dbHTML = !git && !t.database ? "" : !(needDB ? mysqlOK : servers.length) ? `<span class="muted small">${needDB ? "WordPress needs MySQL: install it on the Overview tab first." : "Install MySQL or PostgreSQL on the Overview tab to create a database."}</span>`
+      : `<div class="row" style="gap:16px"><label style="font-weight:400"><input type="checkbox" name="use_db" ${useDBOn ? "checked" : ""} ${needDB ? "disabled" : ""}> Create a database</label>
+         <select name="db_server" aria-label="Database server" ${useDBOn ? "" : "disabled"}>${choices.map(s => `<option value="${s.id}" ${s.id === chosen ? "selected" : ""}>${esc(s.title)}</option>`).join("")}</select>
+         <input type="text" name="database" pattern="[A-Za-z0-9_$-]{1,64}" value="${esc($f("database")?.value || slugDB(name))}" autocomplete="off" aria-label="Database name" style="width:260px" ${useDBOn ? "" : "disabled"}></div>
          <div class="err small" id="np-db-warn"></div>
-         <div class="hint">${git ? "Plus: DB_* in .env point at it (the .env is created if missing). Minus: an empty database you drop yourself if you delete the project. " : ""}Uses the root user from <b>Settings → MySQL</b>.${dbs ? "" : " MySQL is not running, so existing names are checked when the project is created."}</div>`;
+         <div class="hint">${git ? "Plus: DB_* in .env point at it (the .env is created if missing). Minus: an empty database you drop yourself if you delete the project. " : ""}The login is in <b>Settings</b>.${dbs[chosen] ? "" : " The server is not running, so existing names are checked when the project is created."}</div>`;
     $p("#np-db").innerHTML = dbHTML;
     $p("#np-db-label").hidden = $p("#np-db").hidden = !dbHTML;
     const keep = Object.fromEntries(["title", "admin_user", "admin_password", "admin_email"].map(n => [n, $f(n)?.value]));
     const extra = git ? null : {
       laravel: () => row("App name", `<input type="text" class="wide" name="title" value="${esc(keep.title ?? name)}">`, "Goes into APP_NAME. The .env is filled in for the database, Mailpit and the site URL, and the migrations run."),
-      symfony: () => row("Symfony", `<label class="row" style="gap:8px;font-weight:400"><input type="checkbox" name="webapp"> Full web app (Twig, Doctrine, forms, security…)</label>`),
+      symfony: () => row("Symfony", `<label style="font-weight:400"><input type="checkbox" name="webapp"> Full web app (Twig, Doctrine, forms, security…)</label>`),
       wordpress: () => row("Site title", `<input type="text" class="wide" name="title" value="${esc(keep.title ?? name)}">`) +
         row("Admin user", `<input type="text" name="admin_user" value="${esc(keep.admin_user ?? "admin")}" autocomplete="off" style="width:260px">`) +
         row("Admin password", `<input type="password" name="admin_password" value="${esc(keep.admin_password ?? "")}" autocomplete="new-password" style="width:260px">`) +
@@ -1187,7 +1282,7 @@ async function buildNewProject() {
   let nameTouched = false;
   form.addEventListener("change", e => {
     if (e.target.name === "template" || e.target.name === "source") update();
-    if (e.target.name === "use_db") $f("database").disabled = !e.target.checked;
+    if (e.target.name === "use_db") $f("database").disabled = $f("db_server").disabled = !e.target.checked;
     check();
   });
   form.addEventListener("input", e => {
@@ -1214,8 +1309,8 @@ async function buildNewProject() {
     const git = isGit();
     if (!git && t.id === "wordpress" && !v("admin_password")) { err.textContent = "Enter a WordPress admin password."; err.hidden = false; return; }
     const body = git ? { source: "git", repo: v("repo"), branch: v("branch"), shallow: v("shallow"), name: v("name"), php: v("php"),
-      composer: v("composer"), env: v("env"), npm: v("npm"), database: mysqlOK && v("use_db") ? v("database") : "" } : { template: t.id, version: v("version"), name: v("name"), php: t.id === "html" ? "" : v("php"), title: v("title") || v("name"),
-      database: t.database && mysqlOK && (t.id === "wordpress" || v("use_db")) ? v("database") : "",
+      composer: v("composer"), env: v("env"), npm: v("npm"), database: v("use_db") ? v("database") : "", db_server: v("db_server") } : { template: t.id, version: v("version"), name: v("name"), php: t.id === "html" ? "" : v("php"), title: v("title") || v("name"),
+      database: t.database && (t.id === "wordpress" || v("use_db")) ? v("database") : "", db_server: v("db_server"),
       admin_user: v("admin_user"), admin_password: v("admin_password"), admin_email: v("admin_email"), webapp: !!v("webapp"), git: !!v("git") };
     let task;
     try { task = await api("POST", "/api/projects", body); } catch (ex) { err.textContent = ex.message; err.hidden = false; return; }
@@ -1223,7 +1318,7 @@ async function buildNewProject() {
       if (done.status === "done") { npOpen = false; npPanel = null; renderOverview(true); return; }
       // Failed: the form keeps everything; refresh the database list so the
       // name check knows about leftovers, and show the error under the form.
-      try { dbs = await api("GET", "/api/databases"); } catch (e) {}
+      await loadDBs();
       err.textContent = done.error + " Change what is needed and create the project again.";
       err.hidden = false;
       check();
@@ -1398,7 +1493,7 @@ document.addEventListener("click", async e => {
     }
     if (d.install) return startInstall({ component: d.install, version: d.version || "" });
     if (d.dbBackup) {
-      const t = await act("POST", "/api/backups", { database: d.dbBackup });
+      const t = await act("POST", "/api/backups", { database: d.dbBackup, server: d.server });
       return taskDialog(t.id, "", renderDatabases);
     }
     if (d.dbRestore) {
@@ -1471,8 +1566,10 @@ document.addEventListener("click", async e => {
     switch (d.act) {
       case "start-all": return act("POST", "/api/services/all/restart", undefined, "Services started");
       case "db-new": {
-        const v = await dialog("New database", field("Name", "name", 'required maxlength="64" pattern="[A-Za-z0-9_$\\-]+"'), "Create");
-        if (v) { await act("POST", "/api/databases", { name: v.name }, "Database created"); renderDatabases(); }
+        const on = dbServers().filter(s => s.on);
+        const v = await dialog("New database", field("Name", "name", 'required maxlength="63" pattern="[A-Za-z0-9_$\\-]+"')
+          + (on.length > 1 ? `<label>Server<br><select name="server" class="wide">${on.map(s => `<option value="${s.id}">${esc(s.title)}</option>`).join("")}</select></label>` : ""), "Create");
+        if (v) { await act("POST", "/api/databases", { name: v.name, server: v.server || on[0].id }, "Database created"); renderDatabases(); }
         return;
       }
       case "db-backup-all": {
@@ -1481,7 +1578,7 @@ document.addEventListener("click", async e => {
       }
       case "update-all": {
         const db = S.services.some(s => s.name === "mysql" && s.installed && s.update);
-        if (!await ask(`Update ${pendingUpdates().join(", ")}? They are updated one after another and each stops for a short time. If a new version of a service does not start, the old one comes back.${db ? " The databases are copied to the backups folder first." : ""}`, "Update all")) return;
+        if (!await ask(`Update ${pendingUpdates().map(u => `${u.title} ${u.to}`).join(", ")}? They are updated one after another and each stops for a short time. If a new version of a service does not start, the old one comes back.${db ? " The databases are copied to the backups folder first." : ""}${pendingUpdates().some(u => u.group === "tool") ? " Save your work in the programs from the list: their installers may close them, and Windows may ask for permission." : ""}`, "Update all")) return;
         const t = await act("POST", "/api/install", { component: "updateall" });
         return taskDialog(t.id, "", () => refresh(true));
       }
@@ -1540,9 +1637,11 @@ document.addEventListener("click", async e => {
         return taskDialog(t.id, "", () => refresh(true));
       }
       case "update-check": {
-        S.update = await api("POST", "/api/update/check");
-        renderNotices();
-        return renderSettings();
+        t.disabled = true;
+        t.textContent = "Checking…";
+        try { await act("POST", "/api/update/check", undefined, "Checked for updates"); }
+        finally { if (tab === "settings") renderSettings(); }
+        return;
       }
       case "save-settings": {
         const newTld = $("#s-tld").value.trim().replace(/^\.+/, "").toLowerCase();
@@ -1555,7 +1654,7 @@ document.addEventListener("click", async e => {
         return renderSettings();
       }
       case "save-ports": {
-        await act("POST", "/api/settings", { http_port: +$("#s-http").value, https_port: +$("#s-https").value, mysql_port: +$("#s-mysql").value, dns_port: +$("#s-dns").value, dashboard_port: +$("#s-dash").value }, "Ports saved");
+        await act("POST", "/api/settings", { http_port: +$("#s-http").value, https_port: +$("#s-https").value, mysql_port: +$("#s-mysql").value, ...($("#s-pg") ? { postgres_port: +$("#s-pg").value } : {}), dns_port: +$("#s-dns").value, dashboard_port: +$("#s-dash").value }, "Ports saved");
         return renderSettings();
       }
       case "quit": 
@@ -1620,7 +1719,7 @@ document.addEventListener("input", e => {
   await loadImports(false);
   let saved = "overview";
   try { saved = localStorage.getItem("omni-tab") || "overview"; } catch (e) {}
-  const tabs = ["overview", "php", "tools", "activity", "logs", "settings"].concat(importCache.length ? ["import"] : []);
+  const tabs = ["overview", "php", "databases", "tools", "updates", "activity", "logs", "settings"].concat(importCache.length ? ["import"] : []);
   showTab(tabs.includes(saved) ? saved : "overview");
   try {
     const before = localStorage.getItem("omni-version");

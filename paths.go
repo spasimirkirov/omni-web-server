@@ -69,6 +69,13 @@ func (a *App) shims(cfg *Config) map[string]shim {
 			}
 		}
 	}
+	if b := a.postgresBin(cfg); installed(b) && cfg.Postgres.Dir != "" {
+		for _, n := range []string{"psql", "pg_dump", "pg_restore"} {
+			if p := a.postgresTool(cfg, n); exists(p) {
+				out[n] = shim{target: p}
+			}
+		}
+	}
 	if b := a.redisBin(cfg); installed(b) && cfg.Redis.Dir != "" {
 		if p := filepath.Join(filepath.Dir(b), exeName("redis-cli")); exists(p) {
 			out["redis-cli"] = shim{target: p}
@@ -169,6 +176,9 @@ func (a *App) registryValues(cfg *Config) map[string]map[string]string {
 	}
 	if b := a.apacheBin(cfg); installed(b) {
 		keys["Apache"] = map[string]string{"Path": b, "Port": fmt.Sprint(cfg.HTTPPort)}
+	}
+	if b := a.postgresBin(cfg); installed(b) {
+		keys["PostgreSQL"] = map[string]string{"BinDir": filepath.Dir(b), "Port": fmt.Sprint(cfg.Postgres.Port)}
 	}
 	if b := a.redisBin(cfg); installed(b) {
 		keys["Redis"] = map[string]string{"Path": b, "Port": fmt.Sprint(cfg.Redis.Port)}

@@ -15,7 +15,7 @@ func TestBackupNames(t *testing.T) {
 	at := time.Date(2027, 1, 2, 3, 4, 5, 0, time.Local)
 	for _, db := range []string{"shop", "my_app", "a_20270102-030405_auto", "блог", "x/../y", `a\b:c`} {
 		for _, kind := range []string{"", "auto", "before"} {
-			n := backupName(db, kind, at)
+			n := backupName(db, kind, ".sql.gz", at)
 			if strings.ContainsAny(n, `/\:`) {
 				t.Errorf("%s is not a file name", n)
 			}
@@ -23,6 +23,9 @@ func TestBackupNames(t *testing.T) {
 				t.Errorf("%s: %+v %v", n, b, ok)
 			}
 		}
+	}
+	if b, ok := parseBackupName(backupName("shop", "auto", ".pgsql.gz", at)); !ok || b.Server != dbPostgres || b.Database != "shop" || b.Kind != "auto" {
+		t.Errorf("PostgreSQL: %+v %v", b, ok)
 	}
 	for _, n := range []string{"shop.sql.gz", "../shop_20270102-030405.sql.gz", "shop_20270102-030405.sql.gz.part"} {
 		if _, ok := parseBackupName(n); ok {
@@ -39,14 +42,20 @@ func TestOldAndDueBackups(t *testing.T) {
 	now := time.Now()
 	ago := func(h int) int64 { return now.Add(-time.Duration(h) * time.Hour).Unix() }
 	list := []backupFile{
-		{File: "a1", Database: "a", Kind: "auto", Time: ago(1)}, {File: "a2", Database: "a", Kind: "auto", Time: ago(25)},
-		{File: "a3", Database: "a", Kind: "auto", Time: ago(49)}, {File: "hand", Database: "a", Time: ago(99)},
-		{File: "b1", Database: "b", Kind: "auto", Time: ago(30)}, {File: "c1", Database: "c", Time: ago(1)},
+		{Server: dbMySQL, File: "a1", Database: "a", Kind: "auto", Time: ago(1)}, {Server: dbMySQL, File: "a2", Database: "a", Kind: "auto", Time: ago(25)},
+		{Server: dbMySQL, File: "a3", Database: "a", Kind: "auto", Time: ago(49)}, {Server: dbMySQL, File: "hand", Database: "a", Time: ago(99)},
+		{Server: dbMySQL, File: "b1", Database: "b", Kind: "auto", Time: ago(30)}, {Server: dbMySQL, File: "c1", Database: "c", Time: ago(1)},
 	}
 	if got := oldBackups(list, "auto", 2); !reflect.DeepEqual(got, []string{"a3"}) {
 		t.Errorf("old: %v", got)
 	}
-	if got := dueBackups([]string{"a", "b", "c"}, list, now); !reflect.DeepEqual(got, []string{"b", "c"}) {
+	// The same name on the other server is another database.
+	my, pg := dbServer{id: dbMySQL}, dbServer{id: dbPostgres}
+	got := ""
+	for _, r := range dueBackups([]dbRef{{my, "a"}, {my, "b"}, {my, "c"}, {pg, "a"}}, list, now) {
+		got += r.server.id + "/" + r.name + " "
+	}
+	if got != "mysql/b mysql/c pgsql/a " {
 		t.Errorf("due: %v", got)
 	}
 }
@@ -68,7 +77,7 @@ func TestCheckBackup(t *testing.T) {
 		if err := os.WriteFile(p, c.data, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := checkBackup(p); (err == nil) != c.ok {
+		if err := checkBackup(p, "-- Dump completed"); (err == nil) != c.ok {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

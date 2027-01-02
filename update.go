@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -161,6 +162,19 @@ func (a *App) fetchUpdate(v *UpdateView) error {
 	return nil
 }
 
+// checkEverything looks for newer versions of all that the Updates tab lists.
+func (a *App) checkEverything() UpdateView {
+	var wg sync.WaitGroup
+	if runtime.GOOS == "windows" {
+		wg.Go(func() { _, _ = phpCatalog() })
+		wg.Go(a.refreshLatest)
+		wg.Go(checkTools)
+	}
+	v := a.checkUpdate()
+	wg.Wait()
+	return v
+}
+
 // updateLoop checks shortly after start and then once a day.
 func (a *App) updateLoop() {
 	wait := 15 * time.Second
@@ -172,13 +186,7 @@ func (a *App) updateLoop() {
 		}
 		wait = 24 * time.Hour
 		if !a.config().SkipUpdateCheck {
-			a.checkUpdate()
-			// Only refreshes the PHP release list so the dashboard can mark
-			// "update available"; nothing is ever installed here.
-			if runtime.GOOS == "windows" {
-				_, _ = phpCatalog()
-				a.refreshLatest()
-			}
+			a.checkEverything() // nothing is ever installed here
 		}
 	}
 }
