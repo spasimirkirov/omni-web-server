@@ -72,6 +72,9 @@ Usage: ows.exe [command]
   cleanup                        remove hosts entries, DNS rule, PATH entry and registry key
   db                             list databases
   db create|drop <name>          create or drop a database
+  db backup [name]               back up one database or all of them
+  db backups                     list the backups
+  db restore <file>              replace a database with a backup
   hosts                          rewrite the hosts file (and DNS rule) now
   dns [on|off]                   wildcard DNS: every *.<suffix> name resolves to this PC
   ssl [on|off|trust]             HTTPS for every site with a locally trusted certificate
@@ -464,6 +467,12 @@ func (c *client) run(cmd string, args []string) error {
 			return err
 		}
 		if on {
+			var check struct{ Problems []string }
+			if c.call("GET", "/api/sites/"+pathEscape(args[0])+"/share", nil, &check) == nil {
+				for _, p := range check.Problems {
+					fmt.Fprintln(os.Stderr, "warning:", p)
+				}
+			}
 			fmt.Println(out.URL)
 		}
 		return nil
@@ -955,7 +964,24 @@ func (c *client) db(args []string) error {
 		fmt.Println(strings.Join(dbs, "\n"))
 		return nil
 	}
-	if err := need(args, 2, "db create|drop <name>"); err != nil {
+	var t TaskView
+	switch args[0] {
+	case "backups":
+		var out struct{ Backups []backupFile }
+		if err := c.call("GET", "/api/backups", nil, &out); err != nil {
+			return err
+		}
+		for _, b := range out.Backups {
+			fmt.Printf("%s  %.1f MB\n", b.File, float64(b.Size)/1e6)
+		}
+		return nil
+	case "backup":
+		if err := c.call("POST", "/api/backups", map[string]string{"database": strings.Join(args[1:], "")}, &t); err != nil {
+			return err
+		}
+		return c.waitTask(t)
+	}
+	if err := need(args, 2, "db create|drop <name> | backup [name] | backups | restore <file>"); err != nil {
 		return err
 	}
 	switch args[0] {
@@ -963,6 +989,11 @@ func (c *client) db(args []string) error {
 		return c.call("POST", "/api/databases", map[string]string{"name": args[1]}, nil)
 	case "drop":
 		return c.call("DELETE", "/api/databases/"+args[1], nil, nil)
+	case "restore":
+		if err := c.call("POST", "/api/backups/restore", map[string]string{"file": args[1]}, &t); err != nil {
+			return err
+		}
+		return c.waitTask(t)
 	}
 	return fmt.Errorf("unknown db command %q", args[0])
 }

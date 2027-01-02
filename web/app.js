@@ -743,11 +743,40 @@ function showTab(name) {
   for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "tab-" + name;
   if (name === "overview") renderOverview();
   if (name === "php") renderPHP(true);
+  if (name === "databases") renderDatabases();
   if (name === "tools") renderTools(true);
   if (name === "import") renderImport(false);
   if (name === "logs") renderLogs();
   if (name === "settings") renderSettings();
   try { localStorage.setItem("omni-tab", name); } catch (e) {}
+}
+
+// ---------- databases ----------
+async function renderDatabases() {
+  const box = $("#tab-databases");
+  const my = S && S.services.find(s => s.name === "mysql");
+  const on = !!my && my.status.state === "running";
+  let dbs = [], b = { backups: [] }, err = "";
+  try { b = await api("GET", "/api/backups"); if (on) dbs = await api("GET", "/api/databases"); } catch (e) { err = e.message; }
+  const last = n => b.backups.find(x => x.database === n);
+  const when = x => new Date(x.time * 1000).toLocaleString();
+  const size = n => n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + " KB" : (n / 1e6).toFixed(1) + " MB";
+  const kind = { auto: "daily", before: "before a restore" };
+  box.innerHTML = `<h2>Databases <span class="spacer"></span>
+      <button class="btn small" data-act="db-new" ${on ? "" : "disabled"}>New database</button>
+      <button class="btn small primary" data-act="db-backup-all" ${dbs.length ? "" : "disabled"}>Back up all</button></h2>
+    ${err ? `<div class="notice error">${esc(err)}</div>` : ""}
+    ${!on ? `<div class="empty">The database server is not running. Start it on the Overview tab.</div>` : dbs.length ? `<div class="panel svc-list">${dbs.map(n => `<div class="svc-line">
+      <div class="who"><strong>${esc(n)}</strong></div><div class="ver"></div>
+      <div class="info">${last(n) ? "last backup " + esc(when(last(n))) : "no backup yet"}</div>
+      <div class="actions"><button class="btn small" data-db-backup="${esc(n)}">Back up</button></div></div>`).join("")}</div>` : `<div class="empty">No databases yet.</div>`}
+    <h2>Backups</h2>
+    <div class="row" style="margin-bottom:10px"><label class="switch"><input type="checkbox" data-setting="daily_backup" ${b.daily ? "checked" : ""}><span></span></label>
+      <span>Daily backup</span><span class="muted small">Keeps the last 7 of each database. All backups are in <code>${esc(b.folder)}</code>.</span></div>
+    ${b.backups.length ? `<div class="panel svc-list">${b.backups.map(x => `<div class="svc-line">
+      <div class="who"><strong>${esc(x.database)}</strong></div><div class="ver">${size(x.size)}</div>
+      <div class="info">${esc(when(x))}${x.kind ? " · " + kind[x.kind] : ""}</div>
+      <div class="actions"><button class="btn small" data-db-restore="${esc(x.file)}" ${on ? "" : "disabled"}>Restore</button><button class="btn small" data-db-delete="${esc(x.file)}">Delete</button></div></div>`).join("")}</div>` : `<div class="empty">No backups yet.</div>`}`;
 }
 
 // ---------- dialogs ----------
@@ -1344,8 +1373,27 @@ document.addEventListener("click", async e => {
       return taskDialog(t.id, "", () => refresh(true));
     }
     if (d.install) return startInstall({ component: d.install, version: d.version || "" });
+    if (d.dbBackup) {
+      const t = await act("POST", "/api/backups", { database: d.dbBackup });
+      return taskDialog(t.id, "", renderDatabases);
+    }
+    if (d.dbRestore) {
+      const b = (await api("GET", "/api/backups")).backups.find(x => x.file === d.dbRestore);
+      if (!b || !await ask(`Replace the database ${b.database} with the backup from ${new Date(b.time * 1000).toLocaleString()}? Everything changed since then goes away. The database as it is now is backed up first.`, "Restore", true)) return;
+      const t = await act("POST", "/api/backups/restore", { file: b.file });
+      return taskDialog(t.id, "", renderDatabases);
+    }
+    if (d.dbDelete) {
+      if (!await ask(`Delete the backup ${d.dbDelete}?`, "Delete", true)) return;
+      await act("DELETE", "/api/backups/" + enc(d.dbDelete));
+      return renderDatabases();
+    }
     if (d.share) {
       const on = d.on === "1";
+      if (on) {
+        const { problems } = await api("GET", `/api/sites/${enc(d.share)}/share`);
+        if (problems.length && !await ask(`Everyone with the address can open ${d.share}:\n\n${problems.map(p => "• " + p).join("\n")}\n\nShare it anyway?`, "Share anyway", true)) return;
+      }
       if (on) toast("Starting a Cloudflare tunnel…");
       const r = await act("POST", `/api/sites/${enc(d.share)}/share`, { on });
       if (on && r && r.url) { try { await navigator.clipboard.writeText(r.url); toast("Public URL copied: " + r.url); } catch (e) { toast(r.url); } }
@@ -1398,6 +1446,15 @@ document.addEventListener("click", async e => {
     }
     switch (d.act) {
       case "start-all": return act("POST", "/api/services/all/restart", undefined, "Services started");
+      case "db-new": {
+        const v = await dialog("New database", field("Name", "name", 'required maxlength="64" pattern="[A-Za-z0-9_$\\-]+"'), "Create");
+        if (v) { await act("POST", "/api/databases", { name: v.name }, "Database created"); renderDatabases(); }
+        return;
+      }
+      case "db-backup-all": {
+        const t = await act("POST", "/api/backups", {});
+        return taskDialog(t.id, "", renderDatabases);
+      }
       case "update-all": {
         const db = S.services.some(s => s.name === "mysql" && s.installed && s.update);
         if (!await ask(`Update ${pendingUpdates().join(", ")}? They are updated one after another and each stops for a short time. If a new version of a service does not start, the old one comes back.${db ? " The databases are copied to the backups folder first." : ""}`, "Update all")) return;

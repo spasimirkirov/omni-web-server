@@ -685,6 +685,34 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/databases/{name}", handle(func(r *http.Request) (any, error) {
 		return nil, a.dropDatabase(a.config(), r.PathValue("name"))
 	}))
+	mux.HandleFunc("GET /api/backups", handle(func(r *http.Request) (any, error) {
+		return map[string]any{"backups": a.listBackups(), "daily": !a.config().SkipDailyBackup, "folder": a.backupDir()}, nil
+	}))
+	mux.HandleFunc("POST /api/backups", handle(func(r *http.Request) (any, error) {
+		var body struct{ Database string }
+		if err := decode(r, &body); err != nil {
+			return nil, err
+		}
+		t, err := a.startBackup(body.Database)
+		if err != nil {
+			return nil, err
+		}
+		return t.View(), nil
+	}))
+	mux.HandleFunc("POST /api/backups/restore", handle(func(r *http.Request) (any, error) {
+		var body struct{ File string }
+		if err := decode(r, &body); err != nil {
+			return nil, err
+		}
+		t, err := a.startRestore(body.File)
+		if err != nil {
+			return nil, err
+		}
+		return t.View(), nil
+	}))
+	mux.HandleFunc("DELETE /api/backups/{file}", handle(func(r *http.Request) (any, error) {
+		return nil, a.deleteBackup(r.PathValue("file"))
+	}))
 	mux.HandleFunc("POST /api/mysql/password", handle(func(r *http.Request) (any, error) {
 		var body struct{ Password string }
 		if err := decode(r, &body); err != nil {
@@ -765,6 +793,17 @@ func (a *App) routes() http.Handler {
 			c.Node.Default = body.Version
 			return nil
 		})
+	}))
+	mux.HandleFunc("GET /api/sites/{name}/share", handle(func(r *http.Request) (any, error) {
+		a.mu.Lock()
+		sites := append([]Site(nil), a.sites...)
+		a.mu.Unlock()
+		for _, s := range sites {
+			if s.Name == r.PathValue("name") {
+				return map[string]any{"problems": shareProblems(s)}, nil
+			}
+		}
+		return nil, apiError{404, "no such site"}
 	}))
 	mux.HandleFunc("POST /api/sites/{name}/share", handle(func(r *http.Request) (any, error) {
 		var body struct{ On bool }
@@ -1175,6 +1214,11 @@ func (a *App) updateSettings(body map[string]json.RawMessage) error {
 				if err = json.Unmarshal(raw, &on); err == nil {
 					c.SkipUpdateCheck = !on
 				}
+			case "daily_backup":
+				var on bool
+				if err = json.Unmarshal(raw, &on); err == nil {
+					c.SkipDailyBackup = !on
+				}
 			case "run_as_admin":
 				err = json.Unmarshal(raw, &c.RunAsAdmin)
 			case "open_browser":
@@ -1310,6 +1354,9 @@ func (a *App) Serve(openBrowser bool) error {
 	a.removeOldSetups()
 	go a.watch()
 	go a.updateLoop()
+	if !devCopy {
+		go a.backupLoop()
+	}
 	a.startTray()
 	go func() {
 		a.runPendingInstalls()

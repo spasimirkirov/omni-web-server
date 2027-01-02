@@ -30,7 +30,8 @@ type App struct {
 	phpWarnings   map[string][]string
 	staticMods    map[string]map[string]bool
 	hostsDeclined string
-	protectKeys   sync.Once // etc/ssl, before the first key
+	backupMu      sync.Mutex // one backup or restore at a time
+	protectKeys   sync.Once  // etc/ssl, before the first key
 	versions      map[string]string
 
 	dnsErr  string

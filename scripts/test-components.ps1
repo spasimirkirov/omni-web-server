@@ -144,6 +144,31 @@ echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0]
     WaitFor 'Other devices off: it no longer does' 30 { (Exposed '').Count -eq 0 }
     Visit 'the site works'
 
+    Write-Host '--- backup and restore'
+    function Done([string]$what, $t) {
+        WaitFor "$what ends" 60 { $script:task = Api "/api/tasks/$($t.id)"; $task.status -ne 'running' }
+        Write-Host "     $($task.message) $($task.error)"
+    }
+    Done 'the backup' (Post '/api/backups' @{ database = 'shop' })
+    $file = @((Api '/api/backups').backups)[0].file
+    Check "the backup is listed: $file" ($task.status -eq 'done' -and $file -like 'shop_*.sql.gz')
+    $saved = $visits
+    Visit 'a change after the backup'
+    Done 'the restore' (Post '/api/backups/restore' @{ file = $file })
+    Check 'the restore worked' ($task.status -eq 'done')
+    $script:visits = $saved
+    Visit 'the change is gone'
+    Check 'the replaced database was backed up' (@((Api '/api/backups').backups | Where-Object kind -eq 'before').Count -eq 1)
+    # A backup that the server refuses halfway: the database must come back.
+    $bad = "$Root\backups\sql\shop_20200101-000000.sql.gz"
+    $gz = New-Object IO.Compression.GZipStream([IO.File]::Create($bad), [IO.Compression.CompressionMode]::Compress)
+    $sql = [Text.Encoding]::ASCII.GetBytes("CREATE DATABASE shop; USE shop; CREATE TABLE half (id INT); NOT SQL;`n-- Dump completed`n")
+    $gz.Write($sql, 0, $sql.Length); $gz.Close()
+    Start-Sleep 1
+    Done 'the restore of a bad backup' (Post '/api/backups/restore' @{ file = 'shop_20200101-000000.sql.gz' })
+    Check 'it is reported' ($task.status -eq 'error')
+    Visit 'the data is still there'
+
     Write-Host '--- a MySQL update that fails'
     Post '/api/update/check' @{} | Out-Null
     $new = (MySQL).update

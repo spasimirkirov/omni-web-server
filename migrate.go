@@ -708,6 +708,10 @@ func importDump(client string, conn []string, file string, toMySQL bool) error {
 		return err
 	}
 	defer f.Close()
+	return importSQL(client, conn, f, toMySQL)
+}
+
+func importSQL(client string, conn []string, r io.Reader, toMySQL bool) error {
 	cmd := hiddenCommand(client, append(append([]string{}, conn...), "--default-character-set=utf8mb4")...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -718,7 +722,7 @@ func importDump(client string, conn []string, file string, toMySQL bool) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	copyErr := sanitizeDump(f, stdin, toMySQL)
+	copyErr := sanitizeDump(r, stdin, toMySQL)
 	stdin.Close()
 	if err := cmd.Wait(); err != nil {
 		return fmt.Errorf("%s", strings.TrimSpace(stderr.String()))
