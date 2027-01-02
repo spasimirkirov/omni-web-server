@@ -784,7 +784,9 @@ function dialog(title, fieldsHTML, submitLabel) {
   return new Promise(resolve => {
     const dlg = $("#dlg"), form = $("#dlg-form");
     form.innerHTML = `<h3>${esc(title)}</h3>${fieldsHTML}
-      <div class="row" style="justify-content:flex-end"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">${esc(submitLabel || "OK")}</button></div>`;
+      <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-cancel>Cancel</button><button class="btn primary" value="ok">${esc(submitLabel || "OK")}</button></div>`;
+    // Not a submit button: Enter in a field presses the first of those.
+    form.querySelector("[data-cancel]").onclick = () => dlg.close();
     dlg.onclose = () => {
       if (dlg.returnValue !== "ok") return resolve(null);
       const out = {};

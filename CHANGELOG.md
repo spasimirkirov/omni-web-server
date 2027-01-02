@@ -18,6 +18,10 @@ What changed for users in each version. Versions follow
   that never belong to a real site, such as `.test` and `.local`; for another
   suffix Windows still asks. Not part of the portable zip.
 
+### Fixed
+
+- Enter in a dialog with a field confirms it; before, it pressed Cancel.
+
 ## 1.9.4
 
 A security release: please update.
