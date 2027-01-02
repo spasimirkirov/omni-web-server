@@ -41,6 +41,8 @@ type Config struct {
 	OpenBrowser bool `json:"open_browser"`
 	// RunAsAdmin starts the server elevated from the desktop window (one UAC prompt).
 	RunAsAdmin bool `json:"run_as_admin,omitempty"`
+	// AdminReset: RunAsAdmin was on by default before 1.9.4 and has been switched off once.
+	AdminReset bool `json:"admin_reset"`
 	// SkipUpdateCheck turns off the daily check for a newer release.
 	SkipUpdateCheck bool `json:"skip_update_check,omitempty"`
 	// TrayHintShown: the user has been told that closing the window does not stop the server.
@@ -138,6 +140,7 @@ func defaultConfig() *Config {
 		DashboardPort: 8800,
 		HTTPPort:      80,
 		TLD:           defaultTLD,
+		AdminReset:    true,
 		WWWDir:        "www",
 		AutoVhost:     true,
 		ManageHosts:   true,
@@ -163,11 +166,15 @@ func loadConfig(root string) (cfg *Config, fresh bool, err error) {
 	}
 	// Notepad and PowerShell 5 save UTF-8 with a byte order mark.
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	cfg.AdminReset = false
 	cfg.TLD = "" // an older omni.json without "tld" keeps what it always had: .local
 	if err := json.Unmarshal(data, cfg); err != nil {
 		return nil, false, fmt.Errorf("%s: %w", configFile, err)
 	}
 	cfg.TLD = migrateTLD(cfg.TLD)
+	if !cfg.AdminReset {
+		cfg.RunAsAdmin, cfg.AdminReset = false, true
+	}
 	cfg.normalize()
 	return cfg, false, nil
 }

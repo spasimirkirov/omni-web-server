@@ -3,6 +3,35 @@
 What changed for users in each version. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.9.4
+
+A security release: please update.
+
+### Security
+
+- **Private files of projects are closed.** `.git` and other hidden folders,
+  logs and database files (`.log`, `.sql`, `.sqlite`) could be opened through
+  `http://localhost/<project>/`, and `.git` also on the project's own address
+  when it is served from its main folder. With **Other devices** or **Share** on,
+  others could reach them too. Of Laravel and similar projects,
+  `http://localhost/` now opens only the public folder.
+- **The server no longer runs as administrator by default.** PHP, and with it every
+  site and Composer package, had full rights on the PC. This update switches the
+  setting off once. Windows then asks when the hosts file changes; with
+  **Wildcard DNS** on it asks only once.
+- **Other users of the PC** can no longer change the program folder or read the
+  keys of the HTTPS certificates. If you share the PC and have trusted the
+  certificate, replace it (README, HTTPS). The programs themselves can be changed
+  only by administrators.
+- **Downloads are checked:** Apache and Adminer by SHA-256, MySQL by Oracle's
+  signature. Nothing is installed when a check fails.
+
+### Added
+
+- An **Update all** button next to **Restart all** when two or more of Apache,
+  PHP, MySQL, Mailpit and Redis have an update. It installs them one after
+  another; when one fails, the others still continue.
+
 ## 1.9.3
 
 ### Added

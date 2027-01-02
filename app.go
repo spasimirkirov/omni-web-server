@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const appVersion = "1.9.3"
+const appVersion = "1.9.4"
 
 type App struct {
 	root string
@@ -30,6 +30,7 @@ type App struct {
 	phpWarnings   map[string][]string
 	staticMods    map[string]map[string]bool
 	hostsDeclined string
+	protectKeys   sync.Once // etc/ssl, before the first key
 	versions      map[string]string
 
 	dnsErr  string

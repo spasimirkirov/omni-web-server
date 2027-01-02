@@ -105,9 +105,11 @@ tray. A single `ows.exe` manages everything, and an installer sets it up.
 `php.ini` as the web server. An upgrade keeps your current choice, and you can
 change it later under **Settings**.
 
-**Run as administrator** is on by default. The server then starts elevated, with
-one UAC prompt, so changes to the hosts file and DNS need no more prompts. The
-window itself never runs elevated. Change it later under **Settings → Startup**.
+**Run as administrator** is off by default, and best left off: with it, PHP and
+every site and Composer package run with full rights on your PC. Without it Windows
+asks for permission when the hosts file changes, for example for a new project.
+Turn on [Wildcard DNS](#wildcard-dns) to be asked only once. Change it later under
+**Settings → Startup**.
 **Start with Windows** adds a sign-in entry that starts Omni Web Server in the
 background.
 
@@ -255,6 +257,7 @@ ows.exe install phpredis [8.4]        same as ext 8.4 install redis
 ows.exe install composer | mailpit | redis | mariadb | adminer
 ows.exe install tool node             Node.js, Python, Git, ... via winget (list: ows.exe tools)
 ows.exe install toolupdate git       update a winget app (ows.exe tools shows which have updates)
+ows.exe install updateall             update Apache, PHP, MySQL, Mailpit and Redis
 ows.exe db create blog                utf8mb4 database
 ows.exe dns on | ssl on | ssl trust   wildcard DNS, HTTPS, trust the local CA
 ows.exe share blog [off]              public https URL through Cloudflare
@@ -295,7 +298,17 @@ variable points to the install folder.
     so `.htaccess` files such as Laravel's rewrite rules work.
   - Requests for `.php` files that exist go to PHP over FastCGI through
     `SetHandler "proxy:fcgi://…/"`.
-  - Dotfiles such as `.env` and `.git` are denied.
+  - Files and folders that start with a dot, such as `.env` and `.git`, are denied
+    (except `.well-known`), and so are `.log`, `.sql` and `.sqlite` files.
+  - `http://localhost/<project>/` opens only the public folder of projects that
+    have one, for example `http://localhost/blog/public/`.
+- **Downloads** are compared with the SHA-256 that their publisher gives (Apache,
+  PHP, MariaDB, Redis, Mailpit, Composer, Adminer) or must be signed by Oracle
+  (MySQL). There is nothing to compare for old PHP versions from the archives,
+  PECL extensions, WordPress and your own URLs.
+- **The program folder** can be changed only by you and administrators, and the
+  programs in it only by administrators (the installer sets this; not the
+  portable zip).
 - **PHP** runs as a pool of `php-cgi.exe -b` workers per version, 8 by
   default for new versions (older installs keep their number).
   - On Windows, php-cgi serves only one request at a time. Omni Web Server
@@ -439,7 +452,7 @@ the window and uninstalls it (`scripts/test-installer.ps1`).
 
 ```sh
 go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon logo.png --manifest cli \
-  --product-name "Omni Web Server" --product-version 1.9.3 --file-version 1.9.3.0 \
+  --product-name "Omni Web Server" --product-version 1.9.4 --file-version 1.9.4.0 \
   --file-description "Omni Web Server - Apache, PHP, MySQL for Windows" \
   --copyright "Omni Web Server" --original-filename ows.exe
 ```

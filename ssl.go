@@ -69,6 +69,12 @@ func readPEM(path string) ([]byte, error) {
 
 // loadCA returns the local CA, creating it on first use.
 func (a *App) loadCA() (*x509.Certificate, *ecdsa.PrivateKey, error) {
+	// Before a key is written: on Windows the file mode does not keep others out.
+	a.protectKeys.Do(func() {
+		if err := protectDir(a.path("etc", "ssl")); err != nil {
+			a.log.Printf("other users of this PC may be able to read the HTTPS keys: %v", err)
+		}
+	})
 	certDER, err1 := readPEM(a.caCertPath())
 	keyDER, err2 := readPEM(a.caKeyPath())
 	if err1 == nil && err2 == nil {

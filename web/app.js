@@ -72,11 +72,19 @@ function hostURL(host, plain) {
   return "http://" + host + (p === 80 ? "" : ":" + p) + "/";
 }
 
+// The updates on the Overview tab, as "Apache 2.4.72".
+function pendingUpdates() {
+  return [...S.services.filter(s => s.installed && s.update).map(s => `${s.title} ${s.update}`),
+    ...(S.php || []).filter(p => p.update).map(p => `PHP ${p.update}`)];
+}
+
 // ---------- rendering ----------
 function renderGlobal() {
   const anyRunning = S.services.some(s => s.status.state === "running");
+  const updating = (S.tasks || []).some(t => t.title === "Update all" && t.status === "running");
+  const updates = pendingUpdates();
   $("#global-actions").innerHTML = `
-    ${S.platform === "windows" && !S.admin ? `<span class="badge" title="The hosts file needs administrator rights; you will get a UAC prompt when it changes.">not admin</span>` : ""}
+    ${updating ? `<button class="btn" disabled>Updating…</button>` : updates.length > 1 ? `<button class="btn" data-act="update-all" title="${esc(updates.join(", "))}">Update all (${updates.length})</button>` : ""}
     <button class="btn primary" data-act="start-all">${anyRunning ? "Restart all" : "Start all"}</button>
     <button class="btn" data-act="stop-all">Stop all</button>`;
   renderFooter();
@@ -652,7 +660,7 @@ function renderSettings() {
     <div class="panel pad"><div class="form-grid">
       ${S.platform === "windows" ? `<label>Start with Windows</label><div id="autorun-box"><span class="muted small">Checking…</span></div>` : ""}
       ${sw("autostart", "Start services", "Start Apache, PHP and MySQL when Omni Web Server starts.")}
-      ${S.platform === "windows" ? sw("run_as_admin", "Run as administrator", "The server starts elevated from the desktop window: one Windows prompt at the start, none later for the hosts file and DNS. Takes effect the next time the server starts.") : ""}
+      ${S.platform === "windows" ? sw("run_as_admin", "Run as administrator", "Not recommended. On: one Windows prompt at the start, none later for the hosts file and DNS, but PHP and every site and Composer package then run with full rights on this PC. Off: Windows asks when the hosts file changes; with Wildcard DNS it asks only once. Takes effect the next time the server starts.") : ""}
       ${sw("open_browser", "Open window", "Show Omni Web Server when <code>ows.exe</code> is started by hand.")}
       <label>Omni Web Server</label><div class="row"><span class="mono small muted">${esc(S.root)} · v${esc(S.version)}</span><button class="btn danger" data-act="quit">Quit Omni Web Server</button></div>
     </div></div>`;
@@ -1390,6 +1398,12 @@ document.addEventListener("click", async e => {
     }
     switch (d.act) {
       case "start-all": return act("POST", "/api/services/all/restart", undefined, "Services started");
+      case "update-all": {
+        const db = S.services.some(s => s.name === "mysql" && s.installed && s.update);
+        if (!await ask(`Update ${pendingUpdates().join(", ")}? They are updated one after another and each stops for a short time. If a new version of a service does not start, the old one comes back.${db ? " The databases are copied to the backups folder first." : ""}`, "Update all")) return;
+        const t = await act("POST", "/api/install", { component: "updateall" });
+        return taskDialog(t.id, "", () => refresh(true));
+      }
       case "stop-all": return act("POST", "/api/services/all/stop", undefined, "Services stopped");
       case "rescan": return act("POST", "/api/rescan");
       case "fix-app-url": {

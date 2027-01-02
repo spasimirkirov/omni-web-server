@@ -269,7 +269,10 @@ func latestGitHubBuild(repo string, match, better func(name string) bool) (build
 		}
 	}
 	if best.url == "" {
-		return build{}, errors.New("no Windows build found in the newest release of " + repo + "; use 'From URL'")
+		return build{}, errors.New("no matching file found in the newest release of " + repo + "; use 'From URL'")
+	}
+	if best.sha == "" {
+		return build{}, errors.New("GitHub gives no SHA-256 for the newest release of " + repo)
 	}
 	return best, nil
 }

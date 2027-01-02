@@ -475,10 +475,32 @@ func (a *App) ensureCACert(t *Task) {
 
 var apacheLoungeRe = regexp.MustCompile(`(?i)href="([^"]*httpd-2\.4\.\d+-[^"]*win64-VS\d+\.zip)"`)
 
-// latestApache is the newest Apache build; Apache Lounge publishes no SHA-256.
+// latestApache is the newest Apache build with the SHA-256 from the .txt next to it.
 func latestApache() (build, error) {
 	u, err := latestApacheURL()
-	return build{url: u}, err
+	if err != nil {
+		return build{}, err
+	}
+	sums, err := fetchText(u + ".txt")
+	if err != nil {
+		return build{}, fmt.Errorf("the checksum of Apache: %v", err)
+	}
+	sha := apacheSHA256(sums, path.Base(u))
+	if sha == "" {
+		return build{}, errors.New("Apache Lounge gives no SHA-256 for " + path.Base(u))
+	}
+	return build{u, sha}, nil
+}
+
+var apacheSumRe = regexp.MustCompile(`(?i)SHA256-Checksum for: (\S+):\s+([0-9a-f]{64})\b`)
+
+func apacheSHA256(sums, file string) string {
+	for _, m := range apacheSumRe.FindAllStringSubmatch(sums, -1) {
+		if strings.EqualFold(m[1], file) {
+			return strings.ToLower(m[2])
+		}
+	}
+	return ""
 }
 
 func latestApacheURL() (string, error) {
@@ -503,20 +525,21 @@ func (a *App) installApache(t *Task, customURL string) error {
 	if runtime.GOOS != "windows" && customURL == "" {
 		return errors.New("automatic Apache downloads are Windows builds; on Linux install apache2/httpd with your package manager")
 	}
-	u := customURL
+	u, sha := customURL, ""
 	if u == "" {
 		t.Set("Looking up the latest Apache build", -1)
-		var err error
-		if u, err = latestApacheURL(); err != nil {
+		b, err := latestApache()
+		if err != nil {
 			return err
 		}
+		u, sha = b.url, b.sha
 	}
 	version := versionRe.FindString(path.Base(u))
 	running := a.apache.Running()
 	if running {
 		_ = a.apache.Stop()
 	}
-	dir, err := a.installZip(t, u, "https://www.apachelounge.com/download/", "", "apache", "httpd-"+version, "bin/"+exeName("httpd"))
+	dir, err := a.installZip(t, u, "https://www.apachelounge.com/download/", sha, "apache", "httpd-"+version, "bin/"+exeName("httpd"))
 	if err != nil {
 		return err
 	}
@@ -616,6 +639,9 @@ func mariadbLatest(series string) (u, sha, version string, err error) {
 	if u == "" {
 		return "", "", "", errors.New("no Windows zip found for MariaDB " + series)
 	}
+	if sha == "" {
+		return "", "", "", errors.New("mariadb.org gives no SHA-256 for MariaDB " + version)
+	}
 	return u, sha, version, nil
 }
 
@@ -677,7 +703,12 @@ func (a *App) downloadMySQL(t *Task, flavor, series, newerThan string) (dir, ver
 		}
 		for _, u := range mysqlURLs(version) {
 			if dir, err = a.installZip(t, u, "", "", "mysql", "mysql-"+version, mysqlMarker()); err == nil {
-				return dir, version, nil
+				// MySQL has no SHA-256 to compare, but Oracle signs every program in it.
+				t.Set("Checking the signatures", 0.99)
+				if err = checkSigned(dir, "Oracle America, Inc."); err == nil {
+					return dir, version, nil
+				}
+				_ = os.RemoveAll(dir)
 			}
 			a.log.Printf("mysql download %s: %v", u, err)
 		}
@@ -688,12 +719,18 @@ func (a *App) downloadMySQL(t *Task, flavor, series, newerThan string) (dir, ver
 // installAdminer drops Adminer into www/adminer so it is served at adminer.<tld>.
 func (a *App) installAdminer(t *Task) error {
 	t.Set("Downloading Adminer", -1)
-	resp, err := httpGet("https://www.adminer.org/latest-mysql-en.php", "")
+	latest, err := latestGitHubBuild("vrana/adminer",
+		func(n string) bool { return strings.HasPrefix(n, "adminer-") && strings.HasSuffix(n, "-mysql-en.php") },
+		func(string) bool { return false })
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	b, err := io.ReadAll(resp.Body)
+	file, err := a.download(t, latest.url, "", latest.sha)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file)
+	b, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}
@@ -774,17 +811,8 @@ func (a *App) runPendingInstalls() {
 		t, err := a.startInstall(component, version, "")
 		if err != nil {
 			a.log.Printf("first-start install %s: %v", item, err)
-		} else {
-			for {
-				v := t.View()
-				if v.Status != "running" {
-					if v.Status == "error" {
-						a.log.Printf("first-start install %s failed: %s", item, v.Error)
-					}
-					break
-				}
-				time.Sleep(500 * time.Millisecond)
-			}
+		} else if v := t.wait(); v.Status == "error" {
+			a.log.Printf("first-start install %s failed: %s", item, v.Error)
 		}
 		_ = a.update(func(c *Config) error {
 			var rest []string
