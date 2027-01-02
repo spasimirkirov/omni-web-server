@@ -87,6 +87,8 @@ func runCLI(root string, args []string) int {
 		err = cmdServe(root, !hasFlag(rest, "--no-browser"))
 	case "hosts-apply": // internal: invoked elevated to replace the hosts file
 		err = cmdHostsApply(rest)
+	case "protect": // internal: the installer limits who may change the folder
+		err = cmdProtect(root)
 	case "run-setup": // internal: starts the installer of an update
 		err = cmdRunSetup(root, rest)
 	case "connect": // internal: used by the desktop window

@@ -11,7 +11,7 @@ ManifestDPIAware true
 SetCompressor /SOLID lzma
 
 !ifndef VERSION
-  !define VERSION "1.9.3"
+  !define VERSION "1.9.4"
 !endif
 !ifndef SRCDIR
   !define SRCDIR "..\dist\OmniWebServer"
@@ -156,8 +156,8 @@ LangString DescVC ${LANG_ENGLISH} "Runtime needed by Apache, PHP and MySQL (skip
 LangString DescVC ${LANG_BULGARIAN} "Нужен на Apache, PHP и MySQL (пропуска се, ако вече е инсталиран)."
 LangString DescStack ${LANG_ENGLISH} "Downloaded automatically on the first start, so you get a working server right away."
 LangString DescStack ${LANG_BULGARIAN} "Изтеглят се автоматично при първото стартиране, за да имате работещ сървър веднага."
-LangString DescAdmin ${LANG_ENGLISH} "The server starts as administrator: one Windows prompt at the start, none later for hosts/DNS changes."
-LangString DescAdmin ${LANG_BULGARIAN} "Сървърът се стартира като администратор: един въпрос от Windows при стартиране и без допълнителни за hosts/DNS."
+LangString DescAdmin ${LANG_ENGLISH} "The server and every site run with full rights on this PC: one Windows prompt at the start, none later for hosts/DNS changes. Without it Windows asks when they change."
+LangString DescAdmin ${LANG_BULGARIAN} "Сървърът и всички сайтове работят с пълни права върху компютъра: един въпрос от Windows при стартиране и без допълнителни за hosts/DNS. Без тази опция Windows пита, когато те се променят."
 LangString DescDesktop ${LANG_ENGLISH} "Desktop shortcut."
 LangString DescDesktop ${LANG_BULGARIAN} "Пряк път на работния плот."
 LangString DescUpdates ${LANG_ENGLISH} "Asks GitHub, windows.php.net, endoflife.date, mysql.com, apachelounge.com and getcomposer.org for new versions. Nothing about you or your projects is sent, and nothing is installed by itself."
@@ -214,6 +214,7 @@ Function .onInit
   Call KeepAutorun
   Call KeepPath
   Call KeepUpdates
+  Call KeepAdmin
 FunctionEnd
 
 Function WWWPagePre
@@ -357,7 +358,7 @@ Section "Add php, composer, mysql and ows to PATH" SecPath
   ; read in the Finalize section below (ows init --path on|off)
 SectionEnd
 
-Section "Run as administrator" SecAdmin
+Section /o "Run as administrator (not recommended)" SecAdmin
   ; read in the Finalize section below (ows init --admin on|off)
 SectionEnd
 
@@ -379,7 +380,12 @@ Section "-Finalize"
     ; Shortcuts, PATH and settings stay as they are.
     nsExec::ExecToLog '"$INSTDIR\${APPEXE}" --root "$INSTDIR" init'
     Pop $0
+    Call Protect
+    ; Not when the server stops running as administrator, as it does once with 1.9.4.
+    nsExec::Exec '"$SYSDIR\findstr.exe" /R /C:"run_as_admin.: *true" "$INSTDIR\omni.json"'
+    Pop $0
     ${If} $Elevated == "1"
+    ${AndIf} $0 == 0
       ; "connect" starts the server, elevated like this installer, and waits for it.
       nsExec::Exec '"$INSTDIR\${APPEXE}" --root "$INSTDIR" connect'
       Pop $0
@@ -413,6 +419,7 @@ Section "-Finalize"
   ${EndIf}
   nsExec::ExecToLog '"$INSTDIR\${APPEXE}" --root "$INSTDIR" init --www "$WWWDir" --install "$Pending" --path $1 --admin $2 --updates $3'
   Pop $0
+  Call Protect
   WriteRegStr HKCU "Software\${APPKEY}" "WWWDir" "$WWWDir"
 SectionEnd
 
@@ -427,6 +434,12 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SecAutorun} "$(DescAutorun)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecUpdates} "$(DescUpdates)"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+; Other users of the PC may not change the folder, and only administrators the programs.
+Function Protect
+  nsExec::ExecToLog '"$INSTDIR\${APPEXE}" --root "$INSTDIR" protect'
+  Pop $0
+FunctionEnd
 
 ; Through Explorer: the window runs as the normal user, not elevated like Setup.
 Function RunApp
@@ -482,6 +495,20 @@ Function KeepUpdates
     Pop $0
     ${If} $0 == 0
       !insertmacro UnselectSection ${SecUpdates}
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; Off by default since 1.9.4; an upgrade keeps it on only when it was chosen after that.
+Function KeepAdmin
+  ${If} ${FileExists} "$INSTDIR\omni.json"
+    nsExec::Exec '"$SYSDIR\findstr.exe" /R /C:"admin_reset.: *true" "$INSTDIR\omni.json"'
+    Pop $0
+    nsExec::Exec '"$SYSDIR\findstr.exe" /R /C:"run_as_admin.: *true" "$INSTDIR\omni.json"'
+    Pop $1
+    ${If} $0 == 0
+    ${AndIf} $1 == 0
+      !insertmacro SelectSection ${SecAdmin}
     ${EndIf}
   ${EndIf}
 FunctionEnd

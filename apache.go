@@ -40,6 +40,7 @@ type apacheInput struct {
 	Modules    []apacheModule
 	Default    string // FastCGI address of the default PHP version
 	Vhosts     []apacheVhost
+	Private    []privateProject
 	HTTPSPort  int // 0 = HTTPS off
 	LocalCert  [2]string
 	Windows    bool
@@ -47,6 +48,23 @@ type apacheInput struct {
 	Group      string
 	LogStatic  bool // log css/js/images/fonts too
 	HTTP2      bool // mod_http2 is loaded: speak h2 on the HTTPS vhosts
+}
+
+// privateProject is a project in www that serves only a folder inside it, such
+// as Laravel's public: on http://localhost/ the rest of it stays closed.
+type privateProject struct{ Dir, DocRoot string }
+
+// privateProjects lists them; the outer folder comes before the inner one.
+func privateProjects(www string, sites []Site) (out []privateProject) {
+	inside := func(dir, p string) bool {
+		return strings.HasPrefix(strings.ToLower(slash(p)), strings.ToLower(strings.TrimSuffix(slash(dir), "/"))+"/")
+	}
+	for _, s := range sites {
+		if !s.Missing && inside(www, s.Path) && inside(s.Path, s.DocRoot) {
+			out = append(out, privateProject{s.Path, s.DocRoot})
+		}
+	}
+	return out
 }
 
 func slash(p string) string { return filepath.ToSlash(p) }
@@ -159,11 +177,16 @@ func renderApacheConf(in apacheInput) string {
 	w("    AllowOverride None")
 	w("    Require all denied")
 	w("</Directory>")
-	w("<FilesMatch \"^\\.(ht|env|git)\">")
+	// FilesMatch looks only at the last part of a path, so .git/config needs the
+	// second rule. Windows also finds .git as GIT~1: names like that are closed too.
+	w("<FilesMatch \"^\\.|(?i)\\.(log|sql|sqlite|sqlite3)$\">")
 	w("    Require all denied")
 	w("</FilesMatch>")
+	w("<LocationMatch \"/(\\.(?!well-known(/|$))|[^/.~]{1,6}~[0-9]+(\\.[^/.]{0,3})?(/|$))\">")
+	w("    Require all denied")
+	w("</LocationMatch>")
 	w("")
-	vhost := func(port int, name, alias, docroot, pool, cert, key string, fast bool) {
+	vhost := func(port int, name, alias, docroot, pool, cert, key string, fast bool, private []privateProject) {
 		w("<VirtualHost *:%d>", port)
 		w("    ServerName %s", name)
 		w("    ServerAlias %s", alias)
@@ -177,20 +200,28 @@ func renderApacheConf(in apacheInput) string {
 			}
 		}
 		dirBlock(&b, docroot, "    ", fast)
+		for _, p := range private {
+			w("    <Directory \"%s\">", slash(p.Dir))
+			w("        Require all denied")
+			w("    </Directory>")
+			w("    <Directory \"%s\">", slash(p.DocRoot))
+			w("        Require all granted")
+			w("    </Directory>")
+		}
 		phpHandler(&b, pool, "    ")
 		w("</VirtualHost>")
 	}
 	w("# Default host: http://localhost/ lists the projects in www")
-	vhost(in.Port, "localhost", "127.0.0.1", in.WWW, in.Default, "", "", false)
+	vhost(in.Port, "localhost", "127.0.0.1", in.WWW, in.Default, "", "", false, in.Private)
 	if in.HTTPSPort != 0 && in.LocalCert[0] != "" {
-		vhost(in.HTTPSPort, "localhost", "127.0.0.1", in.WWW, in.Default, in.LocalCert[0], in.LocalCert[1], false)
+		vhost(in.HTTPSPort, "localhost", "127.0.0.1", in.WWW, in.Default, in.LocalCert[0], in.LocalCert[1], false, in.Private)
 	}
 	for _, v := range in.Vhosts {
 		w("")
 		w("# %s", v.Name)
-		vhost(in.Port, v.Host, "*."+v.Host, v.DocRoot, v.Pool, "", "", v.FastRewrite)
+		vhost(in.Port, v.Host, "*."+v.Host, v.DocRoot, v.Pool, "", "", v.FastRewrite, nil)
 		if in.HTTPSPort != 0 && v.Cert != "" {
-			vhost(in.HTTPSPort, v.Host, "*."+v.Host, v.DocRoot, v.Pool, v.Cert, v.Key, v.FastRewrite)
+			vhost(in.HTTPSPort, v.Host, "*."+v.Host, v.DocRoot, v.Pool, v.Cert, v.Key, v.FastRewrite, nil)
 		}
 	}
 	w("")
@@ -371,6 +402,7 @@ func (a *App) buildApacheConf(cfg *Config, sites []Site, certs map[string][2]str
 		in.HTTPSPort = cfg.HTTPSPort
 		in.LocalCert = certs["localhost"]
 	}
+	in.Private = privateProjects(in.WWW, sites)
 	for _, s := range sites {
 		if !s.Enabled || s.Missing {
 			continue

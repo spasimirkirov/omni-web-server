@@ -218,7 +218,7 @@ var dbDirEscapeRe = regexp.MustCompile(`@([0-9a-fA-F]{4})`)
 
 func decodeDBDir(name string) string {
 	return dbDirEscapeRe.ReplaceAllStringFunc(name, func(m string) string {
-		r, err := strconv.ParseUint(m[1:], 16, 32)
+		r, err := strconv.ParseUint(m[1:], 16, 16)
 		if err != nil {
 			return m
 		}

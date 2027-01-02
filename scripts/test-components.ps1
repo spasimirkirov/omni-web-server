@@ -53,6 +53,7 @@ function Stopped { cmd /c "`"$Ows`" --root `"$Root`" connect --no-start >nul 2>&
 function Up { $s = try { Api '/api/state' } catch { $null }; $s -and -not ($s.services | Where-Object { $_.installed -and $_.status.state -ne 'running' }) -and ($s.services | Where-Object installed) }
 function Serve { $script:server = Start-Process $Ows "--root `"$Root`" serve --no-browser" -PassThru -WindowStyle Hidden }
 function Site { try { (Invoke-WebRequest "http://127.0.0.1:$http/" -Headers @{ Host = 'shop.test' } -UseBasicParsing -TimeoutSec 10).Content } catch { "$_" } }
+function Status([string]$site, [string]$path) { [int](curl.exe -s -o NUL -w '%{http_code}' --path-as-is -H "Host: $site" "http://127.0.0.1:$http$path") }
 # The page adds one row per visit, so the number also proves that no data is lost.
 $script:visits = 0
 function Visit([string]$what) { $script:visits++; WaitFor "$what (visit $visits)" 30 { (Site) -eq "visits=$visits" } }
@@ -114,6 +115,10 @@ mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0];
 "@
 
+    # A plain project, and one that serves only its public folder.
+    New-Item -ItemType Directory -Force "$Root\www\shop\.git", "$Root\www\shop\.well-known", "$Root\www\blog\public", "$Root\www\blog\storage\logs", "$Root\www\blog\bootstrap" | Out-Null
+    foreach ($f in 'shop\.git\config', 'shop\.well-known\x.txt', 'shop\debug.log', 'shop\a.txt', 'blog\artisan', 'blog\composer.json', 'blog\storage\logs\x.txt', 'blog\public\a.txt') { Set-Content "$Root\www\$f" '{}' }
+
     Write-Host '--- first start: downloads'
     $env:OMNI_TEST_FAIL_MYSQL = '1'
     Serve
@@ -123,6 +128,12 @@ echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0]
     foreach ($s in 'apache', 'mysql', 'redis', 'mailpit') { Check "$s is installed" ($installed -contains $s) }
     WaitFor 'all services run' 90 { Up }
     Visit 'the PHP site writes to MySQL'
+
+    WaitFor 'blog is served from public' 15 { (Status 'blog.test' '/a.txt') -eq 200 }
+    foreach ($u in '/.git/config', '/.GIT/config', '/%2egit/config', '/GIT~1/config', '/debug.log', '/debug.LOG') { Check "shop$u is closed" ((Status 'shop.test' $u) -eq 403) }
+    foreach ($u in '/a.txt', '/.well-known/x.txt') { Check "shop$u is open" ((Status 'shop.test' $u) -eq 200) }
+    foreach ($u in '/shop/.git/config', '/blog/composer.json', '/blog/storage/logs/x.txt', '/blog/') { Check "localhost$u is closed" ((Status 'localhost' $u) -eq 403) }
+    foreach ($u in '/', '/shop/a.txt', '/blog/public/a.txt') { Check "localhost$u is open" ((Status 'localhost' $u) -eq 200) }
 
     $open = Exposed ''
     Check "nothing listens on the network $open" ($open.Count -eq 0)

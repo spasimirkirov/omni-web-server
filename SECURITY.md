@@ -23,6 +23,10 @@ These are the lines it should hold:
 - Web pages, other users of the PC and other devices must not be able to control
   the server: its API listens on `127.0.0.1` only and needs a key that is new on
   every start. Programs running under your own user account can read that key.
+- Hidden files and folders (`.env`, `.git`), logs and database files of a project
+  are never served.
+- Other users of the PC must not be able to change the installed programs or read
+  the keys of the HTTPS certificates.
 - Apache, MySQL, Redis and Mailpit listen on this PC only. **Settings → Other
   devices** opens Apache, and with it every site, to the network.
 

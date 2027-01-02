@@ -49,6 +49,10 @@ try {
     Check 'the window is installed' (Test-Path "$dir\OmniDesktop.exe")
     Check 'the old server was stopped' (-not (Running))
     Check 'the projects folder is kept' ((Get-Content "$dir\omni.json" -Raw) -match 'OmniTestProjects')
+    $acl = (Get-Acl $dir).Access
+    Check 'other users cannot change the folder' (-not ($acl | Where-Object { $_.IsInherited -or $_.IdentityReference -match 'Authenticated Users|BUILTIN\\Users|Everyone' }))
+    Check 'only administrators can change the programs' (-not ((Get-Acl $ows).Access | Where-Object { $_.IdentityReference -notmatch 'SYSTEM|Administrators' -and $_.FileSystemRights -match 'Write|Modify|FullControl' }))
+    Check 'it does not run as administrator' ((Get-Content "$dir\omni.json" -Raw) -notmatch 'run_as_admin.: *true')
     $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Programs'))\Omni Web Server\Omni Web Server.lnk")
     Check 'the shortcut opens the window' ($lnk.TargetPath -eq "$dir\OmniDesktop.exe")
     SkipDownloads

@@ -1088,6 +1088,11 @@ func (a *App) startInstall(component, version, u string) (*Task, error) {
 		}
 		title = "Update " + s.title
 		fn = func(t *Task) error { return a.updateService(t, version) }
+	case "updateall":
+		title = "Update all"
+		fn = func(t *Task) error {
+			return updateAll(t, func() []pendingUpdate { return pendingUpdates(a.State()) }, a.startInstall)
+		}
 	case "adminer":
 		title = "Install Adminer"
 		fn = func(t *Task) error { return a.installAdminer(t) }

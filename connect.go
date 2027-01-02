@@ -148,7 +148,7 @@ func cmdConnect(root string, args []string) error {
 		var window uint64
 		for i := 0; i+1 < len(args); i++ {
 			if args[i] == "--window" {
-				window, _ = strconv.ParseUint(args[i+1], 10, 64)
+				window, _ = strconv.ParseUint(args[i+1], 10, strconv.IntSize)
 			}
 		}
 		if err := startBackground(root, cfg.RunAsAdmin && !isAdmin(), uintptr(window)); err != nil {
