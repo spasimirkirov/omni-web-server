@@ -3,6 +3,15 @@
 What changed for users in each version. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **Node.js per project.** Projects with a `package.json` have a Node menu next to
+  the PHP one. The chosen version is downloaded from nodejs.org (checked by
+  SHA-256) and used by the project's terminal, queue and scheduler; the Node.js of
+  the PC stays as it is. A `.nvmrc` or `.node-version` in the project counts too.
+
 ## 1.10.0
 
 ### Added

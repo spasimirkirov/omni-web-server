@@ -225,7 +225,7 @@ function renderOverview(force) {
     <div id="np-slot"></div>
     <div class="panel table-wrap">
       ${sites.length ? `<table>
-        <thead><tr><th style="width:64px">Vhost</th><th>Project</th><th>URL</th><th>PHP</th><th>Document root</th><th></th></tr></thead>
+        <thead><tr><th style="width:64px">Vhost</th><th>Project</th><th>URL</th><th>PHP / Node</th><th>Document root</th><th></th></tr></thead>
         <tbody>${sites.map(siteRow).join("")}</tbody>
       </table><div class="empty" id="site-none" hidden>No project matches the search.</div>` : `<div class="empty">No projects yet. Create a folder in <code>${esc(S.settings.www_dir)}</code> and it appears here${S.settings.auto_vhost ? " with a vhost already enabled" : ""}.</div>`}
     </div>
@@ -259,6 +259,19 @@ function warnIcon() {
   return `<svg width="14" height="14" viewBox="0 0 16 16" style="flex:none;vertical-align:-2px" aria-hidden="true"><path fill="currentColor" d="M8.9 1.5a1 1 0 0 0-1.8 0L.6 13.5A1 1 0 0 0 1.5 15h13a1 1 0 0 0 .9-1.5L8.9 1.5zM7.25 6h1.5v4.5h-1.5V6zm0 5.75h1.5v1.5h-1.5v-1.5z"/></svg>`;
 }
 
+// Node.js of a project: the PC's, the one its .nvmrc names, or a chosen one.
+let nodeMajors = ["26", "24", "22", "20", "18"];
+function nodeSelect(s) {
+  if (!s.has_node || s.missing || S.platform !== "windows") return "";
+  const want = s.node_setting || s.node_file || "";
+  const all = [...new Set([...nodeMajors, s.node_setting].filter(Boolean))].sort((a, b) => b - a);
+  const title = want ? (s.node_version ? `Node.js ${s.node_version}, in the terminal of this project` : `Node.js ${want} is not installed`) : "The Node.js installed on this PC";
+  return `<div style="margin-top:4px"><select data-site-node="${esc(s.name)}" aria-label="Node.js version for ${esc(s.name)}" title="${esc(title)}">
+      <option value="" ${s.node_setting ? "" : "selected"}>${s.node_file ? `Node ${esc(s.node_file)} (.nvmrc)` : "Node of this PC"}</option>
+      ${all.map(m => `<option value="${esc(m)}" ${s.node_setting === m ? "selected" : ""}>Node ${esc(m)}</option>`).join("")}</select>
+    ${want && !s.node_version ? `<button class="btn small primary" data-install="projectnode" data-version="${esc(want)}">Install Node ${esc(want)}</button>` : ""}</div>`;
+}
+
 // The queue and the scheduler of a Laravel project.
 function workerSwitch(s, kind, label, title) {
   const w = (S.workers && S.workers[s.name] || {})[kind];
@@ -276,7 +289,7 @@ function siteRow(s) {
       ${s.framework === "laravel" && !s.missing ? `<div>${workerSwitch(s, "queue", "Queue", "Runs php artisan queue:listen while the sites run; jobs use the newest code.")} &nbsp; ${workerSwitch(s, "schedule", "Scheduler", "Runs php artisan schedule:work while the sites run.")}</div>` : ""}
       ${S.shares && S.shares[s.name] ? `<div class="small">Public: <a href="${esc(S.shares[s.name])}" target="_blank" rel="noopener">${esc(S.shares[s.name])}</a></div>` : (S.shares && s.name in S.shares ? `<div class="small muted">Starting tunnel…</div>` : "")}</td>
     <td>${s.enabled && !s.missing ? `<a href="${esc(hostURL(s.host))}" target="_blank" rel="noopener">${S.settings.ssl && S.ssl.ca && !S.ssl.error ? lockIcon() : ""}${esc(s.host)}</a>` : `<span class="muted">${esc(s.host)}</span>`}${s.url_mismatch && s.url_mismatch.length ? ` <span class="url-warn" tabindex="0" role="img" aria-label="${esc(urlWarnTitle(s))}" title="${esc(urlWarnTitle(s))}">${warnIcon()}</span>` : ""}</td>
-    <td><select data-site-php="${esc(s.name)}" aria-label="PHP version for ${esc(s.name)}">${phpOptions(s.php_setting)}</select></td>
+    <td><select data-site-php="${esc(s.name)}" aria-label="PHP version for ${esc(s.name)}">${phpOptions(s.php_setting)}</select>${nodeSelect(s)}</td>
     <td class="path mono" title="${esc(s.docroot)}">${esc(rel)}${s.docroot_override ? ` <span class="badge">custom</span>` : ""}</td>
     <td style="white-space:nowrap;text-align:right">
       ${s.framework === "wordpress" && !s.missing ? `<button class="btn small" data-wp-open="${esc(s.name)}" title="Debug mode, site address, permalinks, admin password…">WordPress</button>` : ""}
@@ -285,7 +298,7 @@ function siteRow(s) {
       ${s.enabled && !s.missing ? (S.shares && s.name in S.shares
         ? `<button class="btn small" data-share="${esc(s.name)}" data-on="0" title="Stop sharing">Stop share</button>`
         : `<button class="btn small" data-share="${esc(s.name)}" data-on="1" title="Public https URL through Cloudflare">Share</button>`) : ""}
-      ${S.platform === "windows" ? `<button class="btn small" data-site-open="${esc(s.name)}" data-what="terminal" title="Terminal with PHP on PATH">Terminal</button>` : ""}
+      ${S.platform === "windows" ? `<button class="btn small" data-site-open="${esc(s.name)}" data-what="terminal" title="Terminal with PHP and the project's Node.js on PATH">Terminal</button>` : ""}
       ${s.external ? `<button class="btn small danger" data-site-remove="${esc(s.name)}">Remove</button>` : ""}
     </td>
   </tr>`;
@@ -1230,6 +1243,7 @@ function installLabel(body) {
     case "phpext": return `${mode === "download" ? "Downloading" : "Downloading and enabling"} ${ext} for PHP ${minor}`;
     case "phpredis": return minor ? `Adding the redis extension to PHP ${minor}` : "Adding the redis extension";
     case "php": return `Installing PHP ${body.version || ""}`.trim();
+    case "projectnode": return `Installing Node.js ${body.version}`;
     case "tool": return `Installing ${body.version}`;
     case "toolupdate": return `Updating ${body.version}`;
     case "composer-reinstall": return "Reinstalling Composer";
@@ -1562,6 +1576,15 @@ document.addEventListener("change", async e => {
     }
     if (d.siteToggle) return act("PATCH", `/api/sites/${enc(d.siteToggle)}`, { enabled: t.checked }, `${d.siteToggle}: vhost ${t.checked ? "enabled" : "disabled"}`);
     if (d.sitePhp !== undefined) { t.blur(); return act("PATCH", `/api/sites/${enc(d.sitePhp)}`, { php: t.value }, `${d.sitePhp} now uses PHP ${t.value || "default"}`); }
+    if (d.siteNode !== undefined) {
+      const v = t.value;
+      t.blur();
+      await act("PATCH", `/api/sites/${enc(d.siteNode)}`, { node: v }, `${d.siteNode} now uses ${v ? "Node " + v : "the default Node"}`);
+      await refresh(true); // says whether that version is installed
+      const s = S.sites.find(x => x.name === d.siteNode);
+      if (v && s && !s.node_version) { const job = await act("POST", "/api/install", { component: "projectnode", version: v }); return taskDialog(job.id); }
+      return;
+    }
     if (d.ext) { await act("POST", `/api/php/${d.minor}/extensions`, { name: d.ext, enabled: t.checked }, `${d.ext} ${t.checked ? "enabled" : "disabled"} for PHP ${d.minor}`); return renderPHP(true); }
     if (d.settingVal) { await act("POST", "/api/settings", { [d.settingVal]: t.value }, "Saved"); return renderSettings(); }
     if (d.siteWorker) return act("PATCH", `/api/sites/${enc(d.siteWorker)}`, { [d.kind]: t.checked }, `${d.siteWorker}: ${d.kind === "queue" ? "queue" : "scheduler"} ${t.checked ? "on" : "off"}`);
@@ -1606,5 +1629,6 @@ document.addEventListener("input", e => {
   } catch (e) {}
   // Nothing to update while nobody can see it.
   setInterval(() => { if (!document.hidden) refresh(false); }, 2000);
+  api("GET", "/api/node/majors").then(m => { if (m && m.length) { nodeMajors = m; render(); } }).catch(() => {});
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(false); });
 })();

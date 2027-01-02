@@ -449,14 +449,15 @@ func (a *App) routes() http.Handler {
 			PHP     *string `json:"php"`
 			DocRoot *string `json:"docroot"`
 			// FastRewrite puts the front controller in the vhost and ignores .htaccess.
-			FastRewrite *bool `json:"fast_rewrite"`
-			Queue       *bool `json:"queue"`
-			Schedule    *bool `json:"schedule"`
+			FastRewrite *bool   `json:"fast_rewrite"`
+			Queue       *bool   `json:"queue"`
+			Schedule    *bool   `json:"schedule"`
+			Node        *string `json:"node"`
 		}
 		if err := decode(r, &body); err != nil {
 			return nil, err
 		}
-		return nil, a.updateSite(r.PathValue("name"), body.Enabled, body.PHP, body.DocRoot, body.FastRewrite, body.Queue, body.Schedule)
+		return nil, a.updateSite(r.PathValue("name"), body.Enabled, body.PHP, body.DocRoot, body.FastRewrite, body.Queue, body.Schedule, body.Node)
 	}))
 	mux.HandleFunc("DELETE /api/sites/{name}", handle(func(r *http.Request) (any, error) {
 		name := r.PathValue("name")
@@ -785,6 +786,10 @@ func (a *App) routes() http.Handler {
 		}
 		return t.View(), nil
 	}))
+	mux.HandleFunc("GET /api/node/majors", handle(func(r *http.Request) (any, error) {
+		all, err := nodeReleases()
+		return nodeMajors(all), err
+	}))
 	mux.HandleFunc("POST /api/node/default", handle(func(r *http.Request) (any, error) {
 		var body struct{ Version string }
 		if err := decode(r, &body); err != nil {
@@ -902,7 +907,7 @@ func (a *App) addSite(name, path, php, docroot string) error {
 	})
 }
 
-func (a *App) updateSite(name string, enabled *bool, php, docroot *string, fastRewrite, queue, schedule *bool) error {
+func (a *App) updateSite(name string, enabled *bool, php, docroot *string, fastRewrite, queue, schedule *bool, node *string) error {
 	return a.update(func(c *Config) error {
 		s, ok := c.Sites[name]
 		if !ok {
@@ -927,6 +932,12 @@ func (a *App) updateSite(name string, enabled *bool, php, docroot *string, fastR
 		}
 		if schedule != nil {
 			s.Schedule = *schedule
+		}
+		if node != nil {
+			if *node != "" && !nodeMajorRe.MatchString(*node) {
+				return badRequest("choose a Node.js version such as 22")
+			}
+			s.Node = *node
 		}
 		if docroot != nil {
 			d := strings.TrimSpace(*docroot)
@@ -956,13 +967,7 @@ func (a *App) openSite(name, what string) error {
 	case "folder":
 		return openFolder(site.Path)
 	case "terminal":
-		env := os.Environ()
-		for i, e := range env {
-			if strings.HasPrefix(strings.ToUpper(e), "PATH=") {
-				env[i] = e[:5] + a.path("bin", "shims") + string(os.PathListSeparator) + e[5:]
-			}
-		}
-		return openTerminal(site.Path, env)
+		return openTerminal(site.Path, firstOnPath(firstOnPath(os.Environ(), a.path("bin", "shims")), site.nodeDir))
 	default:
 		return openURL("http://" + site.Host + portSuffix(a.config().HTTPPort))
 	}
@@ -1160,6 +1165,12 @@ func (a *App) startInstall(component, version, u string) (*Task, error) {
 	case "node": // system-wide through winget; also queued by older installers
 		title = "Install Node.js"
 		fn = func(t *Task) error { return a.installTool(t, "node") }
+	case "projectnode": // for the projects that choose it
+		if !nodeMajorRe.MatchString(version) {
+			return nil, badRequest("choose a Node.js version such as 22")
+		}
+		title = "Install Node.js " + version
+		fn = func(t *Task) error { return a.installProjectNode(t, version) }
 	case "mailpit":
 		title = "Install Mailpit"
 		fn = func(t *Task) error { return a.installMailpit(t, u) }

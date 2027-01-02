@@ -138,6 +138,8 @@ type SiteConfig struct {
 	// Queue and Schedule run the project's Laravel queue and scheduler (workers.go).
 	Queue    bool `json:"queue,omitempty"`
 	Schedule bool `json:"schedule,omitempty"`
+	// Node is a major version of Node.js, "" follows .nvmrc or the PC (nodeversions.go).
+	Node string `json:"node,omitempty"`
 }
 
 func defaultConfig() *Config {
