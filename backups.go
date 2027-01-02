@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -223,10 +224,13 @@ func (a *App) startBackup(db string) (*Task, error) {
 	}
 	title := "Back up all databases"
 	if db != "" {
-		if !contains(dbs, db) {
+		// The name becomes a file name, so it is the server's and not the request's.
+		i := slices.Index(dbs, db)
+		if i < 0 {
 			return nil, apiError{404, "no such database"}
 		}
-		dbs, title = []string{db}, "Back up "+db
+		dbs = dbs[i : i+1]
+		title = "Back up " + dbs[0]
 	}
 	if len(dbs) == 0 {
 		return nil, badRequest("there are no databases")
