@@ -3,7 +3,7 @@
 What changed for users in each version. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.10.0
 
 ### Added
 
