@@ -45,6 +45,8 @@ type Config struct {
 	AdminReset bool `json:"admin_reset"`
 	// SkipUpdateCheck turns off the daily check for a newer release.
 	SkipUpdateCheck bool `json:"skip_update_check,omitempty"`
+	// SkipDailyBackup turns off the daily backup of the databases.
+	SkipDailyBackup bool `json:"skip_daily_backup,omitempty"`
 	// TrayHintShown: the user has been told that closing the window does not stop the server.
 	TrayHintShown bool `json:"tray_hint_shown,omitempty"`
 	// AddToPath puts bin/shims (php, composer, node, mysql, ...) on the user PATH.
@@ -133,6 +135,9 @@ type SiteConfig struct {
 	// FastRewrite puts the front-controller rewrite in the vhost and turns .htaccess off
 	// (Laravel, Symfony, CodeIgniter only).
 	FastRewrite bool `json:"fast_rewrite,omitempty"`
+	// Queue and Schedule run the project's Laravel queue and scheduler (workers.go).
+	Queue    bool `json:"queue,omitempty"`
+	Schedule bool `json:"schedule,omitempty"`
 }
 
 func defaultConfig() *Config {

@@ -27,6 +27,8 @@ These are the lines it should hold:
   are never served.
 - Other users of the PC must not be able to change the installed programs or read
   the keys of the HTTPS certificates.
+- The helper that runs with administrator rights may only point local names
+  (`.test`, `.local` and similar) to this PC and remove them again.
 - Apache, MySQL, Redis and Mailpit listen on this PC only. **Settings → Other
   devices** opens Apache, and with it every site, to the network.
 

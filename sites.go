@@ -26,6 +26,9 @@ type Site struct {
 	// FastRewrite is the saved choice; FastRewriteOK says the framework supports it.
 	FastRewrite   bool `json:"fast_rewrite"`
 	FastRewriteOK bool `json:"fast_rewrite_ok"`
+	// Queue and Schedule are the saved choices (Laravel only).
+	Queue    bool `json:"queue"`
+	Schedule bool `json:"schedule"`
 	// URLMismatch lists the .env URL settings (APP_URL, ...) that point at
 	// another local address than the site's own.
 	URLMismatch []envURL `json:"url_mismatch,omitempty"`
@@ -149,6 +152,7 @@ func (a *App) scanSitesLocked() ([]Site, bool) {
 		fw, rel := detectProject(s.Path)
 		s.Framework = fw
 		s.FastRewrite = sc.FastRewrite
+		s.Queue, s.Schedule = sc.Queue, sc.Schedule
 		s.FastRewriteOK = fastRewriteOK(fw)
 		if sc.DocRoot != "" {
 			if filepath.IsAbs(sc.DocRoot) {

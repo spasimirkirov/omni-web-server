@@ -80,24 +80,25 @@ type PHPView struct {
 }
 
 type StateView struct {
-	Version   string            `json:"version"`
-	Root      string            `json:"root"`
-	Platform  string            `json:"platform"`
-	Admin     bool              `json:"admin"`
-	Settings  SettingsView      `json:"settings"`
-	Services  []ServiceView     `json:"services"`
-	Sites     []Site            `json:"sites"`
-	PHP       []PHPView         `json:"php"`
-	Tasks     []TaskView        `json:"tasks"`
-	Warnings  []string          `json:"warnings"`
-	WebOn     bool              `json:"web_on"`
-	ShimsDir  string            `json:"shims_dir"`
-	HostsFile string            `json:"hosts_file"`
-	DNS       dnsStatus         `json:"dns"`
-	SSL       sslStatus         `json:"ssl"`
-	Tools     DevToolsView      `json:"tools"`
-	Shares    map[string]string `json:"shares"`
-	Update    UpdateView        `json:"update"`
+	Version   string                           `json:"version"`
+	Root      string                           `json:"root"`
+	Platform  string                           `json:"platform"`
+	Admin     bool                             `json:"admin"`
+	Settings  SettingsView                     `json:"settings"`
+	Services  []ServiceView                    `json:"services"`
+	Sites     []Site                           `json:"sites"`
+	PHP       []PHPView                        `json:"php"`
+	Tasks     []TaskView                       `json:"tasks"`
+	Warnings  []string                         `json:"warnings"`
+	WebOn     bool                             `json:"web_on"`
+	ShimsDir  string                           `json:"shims_dir"`
+	HostsFile string                           `json:"hosts_file"`
+	DNS       dnsStatus                        `json:"dns"`
+	SSL       sslStatus                        `json:"ssl"`
+	Tools     DevToolsView                     `json:"tools"`
+	Shares    map[string]string                `json:"shares"`
+	Workers   map[string]map[string]WorkerView `json:"workers"`
+	Update    UpdateView                       `json:"update"`
 }
 
 type SettingsView struct {
@@ -268,6 +269,7 @@ func (a *App) State() StateView {
 	}
 	sort.Strings(st.Tools.Shims)
 	st.Shares = a.shareURLs()
+	st.Workers = a.workerViews()
 	st.Update = a.updateView()
 
 	required := requiredPHP(cfg, sites)
@@ -448,11 +450,13 @@ func (a *App) routes() http.Handler {
 			DocRoot *string `json:"docroot"`
 			// FastRewrite puts the front controller in the vhost and ignores .htaccess.
 			FastRewrite *bool `json:"fast_rewrite"`
+			Queue       *bool `json:"queue"`
+			Schedule    *bool `json:"schedule"`
 		}
 		if err := decode(r, &body); err != nil {
 			return nil, err
 		}
-		return nil, a.updateSite(r.PathValue("name"), body.Enabled, body.PHP, body.DocRoot, body.FastRewrite)
+		return nil, a.updateSite(r.PathValue("name"), body.Enabled, body.PHP, body.DocRoot, body.FastRewrite, body.Queue, body.Schedule)
 	}))
 	mux.HandleFunc("DELETE /api/sites/{name}", handle(func(r *http.Request) (any, error) {
 		name := r.PathValue("name")
@@ -685,6 +689,34 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/databases/{name}", handle(func(r *http.Request) (any, error) {
 		return nil, a.dropDatabase(a.config(), r.PathValue("name"))
 	}))
+	mux.HandleFunc("GET /api/backups", handle(func(r *http.Request) (any, error) {
+		return map[string]any{"backups": a.listBackups(), "daily": !a.config().SkipDailyBackup, "folder": a.backupDir()}, nil
+	}))
+	mux.HandleFunc("POST /api/backups", handle(func(r *http.Request) (any, error) {
+		var body struct{ Database string }
+		if err := decode(r, &body); err != nil {
+			return nil, err
+		}
+		t, err := a.startBackup(body.Database)
+		if err != nil {
+			return nil, err
+		}
+		return t.View(), nil
+	}))
+	mux.HandleFunc("POST /api/backups/restore", handle(func(r *http.Request) (any, error) {
+		var body struct{ File string }
+		if err := decode(r, &body); err != nil {
+			return nil, err
+		}
+		t, err := a.startRestore(body.File)
+		if err != nil {
+			return nil, err
+		}
+		return t.View(), nil
+	}))
+	mux.HandleFunc("DELETE /api/backups/{file}", handle(func(r *http.Request) (any, error) {
+		return nil, a.deleteBackup(r.PathValue("file"))
+	}))
 	mux.HandleFunc("POST /api/mysql/password", handle(func(r *http.Request) (any, error) {
 		var body struct{ Password string }
 		if err := decode(r, &body); err != nil {
@@ -765,6 +797,17 @@ func (a *App) routes() http.Handler {
 			c.Node.Default = body.Version
 			return nil
 		})
+	}))
+	mux.HandleFunc("GET /api/sites/{name}/share", handle(func(r *http.Request) (any, error) {
+		a.mu.Lock()
+		sites := append([]Site(nil), a.sites...)
+		a.mu.Unlock()
+		for _, s := range sites {
+			if s.Name == r.PathValue("name") {
+				return map[string]any{"problems": shareProblems(s)}, nil
+			}
+		}
+		return nil, apiError{404, "no such site"}
 	}))
 	mux.HandleFunc("POST /api/sites/{name}/share", handle(func(r *http.Request) (any, error) {
 		var body struct{ On bool }
@@ -859,7 +902,7 @@ func (a *App) addSite(name, path, php, docroot string) error {
 	})
 }
 
-func (a *App) updateSite(name string, enabled *bool, php, docroot *string, fastRewrite *bool) error {
+func (a *App) updateSite(name string, enabled *bool, php, docroot *string, fastRewrite, queue, schedule *bool) error {
 	return a.update(func(c *Config) error {
 		s, ok := c.Sites[name]
 		if !ok {
@@ -878,6 +921,12 @@ func (a *App) updateSite(name string, enabled *bool, php, docroot *string, fastR
 		}
 		if fastRewrite != nil {
 			s.FastRewrite = *fastRewrite
+		}
+		if queue != nil {
+			s.Queue = *queue
+		}
+		if schedule != nil {
+			s.Schedule = *schedule
 		}
 		if docroot != nil {
 			d := strings.TrimSpace(*docroot)
@@ -1175,6 +1224,11 @@ func (a *App) updateSettings(body map[string]json.RawMessage) error {
 				if err = json.Unmarshal(raw, &on); err == nil {
 					c.SkipUpdateCheck = !on
 				}
+			case "daily_backup":
+				var on bool
+				if err = json.Unmarshal(raw, &on); err == nil {
+					c.SkipDailyBackup = !on
+				}
 			case "run_as_admin":
 				err = json.Unmarshal(raw, &c.RunAsAdmin)
 			case "open_browser":
@@ -1310,6 +1364,9 @@ func (a *App) Serve(openBrowser bool) error {
 	a.removeOldSetups()
 	go a.watch()
 	go a.updateLoop()
+	if !devCopy {
+		go a.backupLoop()
+	}
 	a.startTray()
 	go func() {
 		a.runPendingInstalls()

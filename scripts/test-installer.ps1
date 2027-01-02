@@ -66,6 +66,18 @@ try {
     WaitFor 'the window closes' { -not (Get-Process OmniDesktop -ErrorAction SilentlyContinue) }
     Check 'the server runs on without the window' (Running)
 
+    Write-Host '--- helper'
+    & $ows quit
+    WaitFor 'the server has ended' { -not (Get-Process ows, owsw -ErrorAction SilentlyContinue) }
+    New-Item -ItemType Directory -Force "$www\helped" | Out-Null
+    # The same user without administrator rights.
+    runas.exe /trustlevel:0x20000 "$dir\owsw.exe serve --no-browser"
+    WaitFor 'the server runs without administrator rights' { Running }
+    $c = & $ows connect --no-start | ConvertFrom-Json
+    Check 'it has no administrator rights' (-not (Invoke-RestMethod "$($c.base)/api/state" -Headers @{ 'X-Omni-Token' = $c.token }).admin)
+    WaitFor 'the helper adds the new project to the hosts file' { (Get-Content $hosts -Raw) -match '127\.0\.0\.1\s+helped\.(test|local)' }
+    Check 'the task did it' ((Get-ScheduledTaskInfo OmniWebServerHelper).LastTaskResult -eq 0 -and (Get-ScheduledTaskInfo OmniWebServerHelper).LastRunTime -gt (Get-Date).AddMinutes(-2))
+
     Write-Host '--- Update now'
     # The same programs, built to believe that they are version 0.0.1 and to
     # look for releases on this machine.
@@ -111,6 +123,7 @@ try {
     Check 'nothing runs any more' (-not (Get-Process ows, owsw, OmniDesktop -ErrorAction SilentlyContinue))
     Check 'the hosts file is clean' ((Get-Content $hosts -Raw) -notmatch 'Omni Web Server')
     Check 'PATH is clean' ([Environment]::GetEnvironmentVariable('Path', 'User') -notmatch 'OmniWebServer')
+    Check 'the helper is gone' (-not ((Get-ScheduledTask OmniWebServerHelper -ErrorAction SilentlyContinue) -or (Test-Path "$env:ProgramFiles\Omni Web Server Helper")))
     Check 'the registry key is gone' (-not (Test-Path $runKey))
     Check 'the projects are untouched' ((Get-Content "$www\shop\index.html") -eq 'keep me')
 } catch {

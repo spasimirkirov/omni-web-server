@@ -63,14 +63,15 @@ tray. A single `ows.exe` manages everything, and an installer sets it up.
 | **APP_URL check** | A project whose `.env` points to another local address (`APP_URL=http://localhost`, an old `.local` name, the wrong port or `http` instead of `https`) gets a red warning sign next to its URL. **Fix APP_URL** above the project list sets the right address in every such project. Also covers `DEFAULT_URI` (Symfony, in `.env.local`), `PRIMARY_SITE_URL` (Craft), `WP_HOME`/`WP_SITEURL` (Bedrock) and `app.baseURL` (CodeIgniter). Addresses of real sites on the internet are left alone. |
 | **Framework detection** | The right document root is picked automatically for Laravel, Symfony, CodeIgniter 4 (`public/`), Yii and Craft (`web/`), and WordPress. You can override it. |
 | **PHP per project** | Install any number of PHP versions and choose one per project. Toggle extensions and edit `php.ini` per version. **Xdebug** is one click away, and a small list of PECL extensions (redis, apcu, igbinary, xdebug, mongodb) can be downloaded for a PHP version with "Download and enable". When a newer patch of an installed PHP exists, the PHP tab marks it with an **Update** button; nothing is ever installed automatically. Installing a PHP build brings over the PECL extensions that were switched on in the build it replaces (or, for a new version, in the default PHP). Progress of installs and updates is on the **Activity** tab. |
-| **Databases** | MySQL 8.4 or MariaDB 11.4, ready to use with any client (HeidiSQL, DBeaver, PhpStorm). Adminer is optional. |
+| **Databases** | MySQL 8.4 or MariaDB 11.4, ready to use with any client (HeidiSQL, DBeaver, PhpStorm). Adminer is optional. The **Databases** tab makes and restores backups, also once a day by itself. |
 | **Mail and cache** | **Mailpit** catches every e-mail your apps send. **Redis** handles cache, queues and sessions (the PHP extension for `REDIS_CLIENT=phpredis` is one click away in the PHP tab). |
+| **Queue and scheduler** | Two switches on every Laravel project run `queue:listen` and `schedule:work` in the background, with the PHP version of the project and a log of their own. |
 | **Composer, Node.js and Python** | Composer comes with the server. Node.js and Python install from the **Tools** tab with one click, system-wide like any program, so projects and virtual environments keep working even without Omni Web Server. The Tools tab shows the installed version of each winget app (one cached `winget list` call, refreshed every few minutes) and an **Update** button when winget knows a newer one; Composer shows its latest stable version and says **Up to date** instead of downloading again. winget tasks stop after 20 minutes with a hint to check for a UAC prompt. |
 | **Same PHP everywhere** | `php`, `composer`, `mysql` and other commands are added to your **PATH**. Terminals, VS Code and PhpStorm use the same PHP and `php.ini` as the web server. |
 | **Wildcard DNS and HTTPS** | Subdomains such as `api.blog.test` work. One click gives you `https://` with a locally trusted CA. |
-| **Share a site** | One click gives a public `https://….trycloudflare.com` URL for webhooks or showing a client. |
+| **Share a site** | One click gives a public `https://….trycloudflare.com` URL for webhooks or showing a client. Before that you see what strangers could reach, such as `APP_DEBUG` or Adminer. |
 | **Developer apps** | Git, VS Code, PhpStorm, HeidiSQL, DBeaver, Windows Terminal, Docker Desktop and others install through winget. |
-| **Desktop window** | Search projects and logs (Ctrl+F), right-click a project for its menu, drop a folder on the window to add it as a site, pick folders with the Windows dialog, switch tabs with Ctrl+1 to Ctrl+7. Windows notifications tell you when a long install finishes or a service goes down, also while the window is closed. |
+| **Desktop window** | Search projects and logs (Ctrl+F), right-click a project for its menu, drop a folder on the window to add it as a site, pick folders with the Windows dialog, switch tabs with Ctrl+1 to Ctrl+8. Windows notifications tell you when a long install finishes or a service goes down, also while the window is closed. |
 | **Tray icon** | Right-click the icon next to the clock to open the window, start, stop or restart services, open the projects or logs folder, or quit. Double-click opens the window. |
 | **Report a problem** | In the window, next to a failed task and in the tray menu: opens the bug form on GitHub with your versions filled in. You can add the log, with your user name and password hidden. Nothing is sent until you submit it. |
 | **Update check** | Once a day it asks GitHub for a newer version and shows a banner in the dashboard and an entry in the tray menu. **Update now** downloads it from GitHub, checks it and installs it; settings and data are kept (the portable zip gets a link instead). Turn it off under **Settings → Updates**. |
@@ -106,10 +107,11 @@ tray. A single `ows.exe` manages everything, and an installer sets it up.
 change it later under **Settings**.
 
 **Run as administrator** is off by default, and best left off: with it, PHP and
-every site and Composer package run with full rights on your PC. Without it Windows
-asks for permission when the hosts file changes, for example for a new project.
-Turn on [Wildcard DNS](#wildcard-dns) to be asked only once. Change it later under
-**Settings → Startup**.
+every site and Composer package run with full rights on your PC. The hosts file and
+the DNS rule are changed by a small helper in *Program Files* that can do nothing
+else and accepts only local names (`.test`, `.local`, `.localhost`, `.internal`,
+`.lan`, `.home`, `.example`, `.invalid`). With another suffix, or the portable zip,
+Windows asks for permission instead. Change it later under **Settings → Startup**.
 **Start with Windows** adds a sign-in entry that starts Omni Web Server in the
 background.
 
@@ -259,6 +261,8 @@ ows.exe install tool node             Node.js, Python, Git, ... via winget (list
 ows.exe install toolupdate git       update a winget app (ows.exe tools shows which have updates)
 ows.exe install updateall             update Apache, PHP, MySQL, Mailpit and Redis
 ows.exe db create blog                utf8mb4 database
+ows.exe db backup [blog]              back up one database or all (list: db backups)
+ows.exe db restore <file>             replace a database with a backup
 ows.exe dns on | ssl on | ssl trust   wildcard DNS, HTTPS, trust the local CA
 ows.exe share blog [off]              public https URL through Cloudflare
 ows.exe logs apache_error 100         show a log
@@ -452,7 +456,7 @@ the window and uninstalls it (`scripts/test-installer.ps1`).
 
 ```sh
 go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon logo.png --manifest cli \
-  --product-name "Omni Web Server" --product-version 1.9.4 --file-version 1.9.4.0 \
+  --product-name "Omni Web Server" --product-version 1.10.0 --file-version 1.10.0.0 \
   --file-description "Omni Web Server - Apache, PHP, MySQL for Windows" \
   --copyright "Omni Web Server" --original-filename ows.exe
 ```

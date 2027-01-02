@@ -259,6 +259,13 @@ function warnIcon() {
   return `<svg width="14" height="14" viewBox="0 0 16 16" style="flex:none;vertical-align:-2px" aria-hidden="true"><path fill="currentColor" d="M8.9 1.5a1 1 0 0 0-1.8 0L.6 13.5A1 1 0 0 0 1.5 15h13a1 1 0 0 0 .9-1.5L8.9 1.5zM7.25 6h1.5v4.5h-1.5V6zm0 5.75h1.5v1.5h-1.5v-1.5z"/></svg>`;
 }
 
+// The queue and the scheduler of a Laravel project.
+function workerSwitch(s, kind, label, title) {
+  const w = (S.workers && S.workers[s.name] || {})[kind];
+  const bad = w && (w.state === "failed" || w.state === "restarting");
+  return `<label class="small muted" title="${esc(title)}"><input type="checkbox" data-site-worker="${esc(s.name)}" data-kind="${kind}" ${s[kind] ? "checked" : ""}> ${label}</label>${w ? ` <button class="link small" data-log="${esc(w.log)}">log</button>` : ""}${bad ? `<div class="err">${label}: ${esc(w.error || w.state)}</div>` : ""}`;
+}
+
 function siteRow(s) {
   const rel = s.docroot.startsWith(s.path) ? (s.docroot.slice(s.path.length).replace(/^[\\/]/, "") || ".") : s.docroot;
   return `<tr data-site="${esc(s.name)}">
@@ -266,6 +273,7 @@ function siteRow(s) {
     <td><strong>${esc(s.name)}</strong> <span class="badge ${esc(s.framework)}">${esc(s.framework)}</span>${s.external ? ` <span class="badge" title="${esc(s.path)}">external</span>` : ""}
       ${s.warning ? `<div class="err">${esc(s.warning)}</div>` : ""}
       ${s.fast_rewrite_ok ? `<label class="small muted" title="Plus: Apache stops looking for .htaccess files on every request. Minus: rules in this project's .htaccess are ignored (the framework's front controller still works)."><input type="checkbox" data-site-fast="${esc(s.name)}" ${s.fast_rewrite ? "checked" : ""}> Skip .htaccess (faster)</label>` : ""}
+      ${s.framework === "laravel" && !s.missing ? `<div>${workerSwitch(s, "queue", "Queue", "Runs php artisan queue:listen while the sites run; jobs use the newest code.")} &nbsp; ${workerSwitch(s, "schedule", "Scheduler", "Runs php artisan schedule:work while the sites run.")}</div>` : ""}
       ${S.shares && S.shares[s.name] ? `<div class="small">Public: <a href="${esc(S.shares[s.name])}" target="_blank" rel="noopener">${esc(S.shares[s.name])}</a></div>` : (S.shares && s.name in S.shares ? `<div class="small muted">Starting tunnel…</div>` : "")}</td>
     <td>${s.enabled && !s.missing ? `<a href="${esc(hostURL(s.host))}" target="_blank" rel="noopener">${S.settings.ssl && S.ssl.ca && !S.ssl.error ? lockIcon() : ""}${esc(s.host)}</a>` : `<span class="muted">${esc(s.host)}</span>`}${s.url_mismatch && s.url_mismatch.length ? ` <span class="url-warn" tabindex="0" role="img" aria-label="${esc(urlWarnTitle(s))}" title="${esc(urlWarnTitle(s))}">${warnIcon()}</span>` : ""}</td>
     <td><select data-site-php="${esc(s.name)}" aria-label="PHP version for ${esc(s.name)}">${phpOptions(s.php_setting)}</select></td>
@@ -660,7 +668,7 @@ function renderSettings() {
     <div class="panel pad"><div class="form-grid">
       ${S.platform === "windows" ? `<label>Start with Windows</label><div id="autorun-box"><span class="muted small">Checking…</span></div>` : ""}
       ${sw("autostart", "Start services", "Start Apache, PHP and MySQL when Omni Web Server starts.")}
-      ${S.platform === "windows" ? sw("run_as_admin", "Run as administrator", "Not recommended. On: one Windows prompt at the start, none later for the hosts file and DNS, but PHP and every site and Composer package then run with full rights on this PC. Off: Windows asks when the hosts file changes; with Wildcard DNS it asks only once. Takes effect the next time the server starts.") : ""}
+      ${S.platform === "windows" ? sw("run_as_admin", "Run as administrator", "Not recommended. On: one Windows prompt at the start, none later for the hosts file and DNS, but PHP and every site and Composer package then run with full rights on this PC. Off: a small helper changes only the hosts file and the DNS rule; without it (portable zip) Windows asks. Takes effect the next time the server starts.") : ""}
       ${sw("open_browser", "Open window", "Show Omni Web Server when <code>ows.exe</code> is started by hand.")}
       <label>Omni Web Server</label><div class="row"><span class="mono small muted">${esc(S.root)} · v${esc(S.version)}</span><button class="btn danger" data-act="quit">Quit Omni Web Server</button></div>
     </div></div>`;
@@ -743,6 +751,7 @@ function showTab(name) {
   for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "tab-" + name;
   if (name === "overview") renderOverview();
   if (name === "php") renderPHP(true);
+  if (name === "databases") renderDatabases();
   if (name === "tools") renderTools(true);
   if (name === "import") renderImport(false);
   if (name === "logs") renderLogs();
@@ -750,12 +759,42 @@ function showTab(name) {
   try { localStorage.setItem("omni-tab", name); } catch (e) {}
 }
 
+// ---------- databases ----------
+async function renderDatabases() {
+  const box = $("#tab-databases");
+  const my = S && S.services.find(s => s.name === "mysql");
+  const on = !!my && my.status.state === "running";
+  let dbs = [], b = { backups: [] }, err = "";
+  try { b = await api("GET", "/api/backups"); if (on) dbs = await api("GET", "/api/databases"); } catch (e) { err = e.message; }
+  const last = n => b.backups.find(x => x.database === n);
+  const when = x => new Date(x.time * 1000).toLocaleString();
+  const size = n => n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + " KB" : (n / 1e6).toFixed(1) + " MB";
+  const kind = { auto: "daily", before: "before a restore" };
+  box.innerHTML = `<h2>Databases <span class="spacer"></span>
+      <button class="btn small" data-act="db-new" ${on ? "" : "disabled"}>New database</button>
+      <button class="btn small primary" data-act="db-backup-all" ${dbs.length ? "" : "disabled"}>Back up all</button></h2>
+    ${err ? `<div class="notice error">${esc(err)}</div>` : ""}
+    ${!on ? `<div class="empty">The database server is not running. Start it on the Overview tab.</div>` : dbs.length ? `<div class="panel svc-list">${dbs.map(n => `<div class="svc-line">
+      <div class="who"><strong>${esc(n)}</strong></div><div class="ver"></div>
+      <div class="info">${last(n) ? "last backup " + esc(when(last(n))) : "no backup yet"}</div>
+      <div class="actions"><button class="btn small" data-db-backup="${esc(n)}">Back up</button></div></div>`).join("")}</div>` : `<div class="empty">No databases yet.</div>`}
+    <h2>Backups</h2>
+    <div class="row" style="margin-bottom:10px"><label class="switch"><input type="checkbox" data-setting="daily_backup" ${b.daily ? "checked" : ""}><span></span></label>
+      <span>Daily backup</span><span class="muted small">Keeps the last 7 of each database. All backups are in <code>${esc(b.folder)}</code>.</span></div>
+    ${b.backups.length ? `<div class="panel svc-list">${b.backups.map(x => `<div class="svc-line">
+      <div class="who"><strong>${esc(x.database)}</strong></div><div class="ver">${size(x.size)}</div>
+      <div class="info">${esc(when(x))}${x.kind ? " · " + kind[x.kind] : ""}</div>
+      <div class="actions"><button class="btn small" data-db-restore="${esc(x.file)}" ${on ? "" : "disabled"}>Restore</button><button class="btn small" data-db-delete="${esc(x.file)}">Delete</button></div></div>`).join("")}</div>` : `<div class="empty">No backups yet.</div>`}`;
+}
+
 // ---------- dialogs ----------
 function dialog(title, fieldsHTML, submitLabel) {
   return new Promise(resolve => {
     const dlg = $("#dlg"), form = $("#dlg-form");
     form.innerHTML = `<h3>${esc(title)}</h3>${fieldsHTML}
-      <div class="row" style="justify-content:flex-end"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">${esc(submitLabel || "OK")}</button></div>`;
+      <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-cancel>Cancel</button><button class="btn primary" value="ok">${esc(submitLabel || "OK")}</button></div>`;
+    // Not a submit button: Enter in a field presses the first of those.
+    form.querySelector("[data-cancel]").onclick = () => dlg.close();
     dlg.onclose = () => {
       if (dlg.returnValue !== "ok") return resolve(null);
       const out = {};
@@ -1344,8 +1383,27 @@ document.addEventListener("click", async e => {
       return taskDialog(t.id, "", () => refresh(true));
     }
     if (d.install) return startInstall({ component: d.install, version: d.version || "" });
+    if (d.dbBackup) {
+      const t = await act("POST", "/api/backups", { database: d.dbBackup });
+      return taskDialog(t.id, "", renderDatabases);
+    }
+    if (d.dbRestore) {
+      const b = (await api("GET", "/api/backups")).backups.find(x => x.file === d.dbRestore);
+      if (!b || !await ask(`Replace the database ${b.database} with the backup from ${new Date(b.time * 1000).toLocaleString()}? Everything changed since then goes away. The database as it is now is backed up first.`, "Restore", true)) return;
+      const t = await act("POST", "/api/backups/restore", { file: b.file });
+      return taskDialog(t.id, "", renderDatabases);
+    }
+    if (d.dbDelete) {
+      if (!await ask(`Delete the backup ${d.dbDelete}?`, "Delete", true)) return;
+      await act("DELETE", "/api/backups/" + enc(d.dbDelete));
+      return renderDatabases();
+    }
     if (d.share) {
       const on = d.on === "1";
+      if (on) {
+        const { problems } = await api("GET", `/api/sites/${enc(d.share)}/share`);
+        if (problems.length && !await ask(`Everyone with the address can open ${d.share}:\n\n${problems.map(p => "• " + p).join("\n")}\n\nShare it anyway?`, "Share anyway", true)) return;
+      }
       if (on) toast("Starting a Cloudflare tunnel…");
       const r = await act("POST", `/api/sites/${enc(d.share)}/share`, { on });
       if (on && r && r.url) { try { await navigator.clipboard.writeText(r.url); toast("Public URL copied: " + r.url); } catch (e) { toast(r.url); } }
@@ -1398,6 +1456,15 @@ document.addEventListener("click", async e => {
     }
     switch (d.act) {
       case "start-all": return act("POST", "/api/services/all/restart", undefined, "Services started");
+      case "db-new": {
+        const v = await dialog("New database", field("Name", "name", 'required maxlength="64" pattern="[A-Za-z0-9_$\\-]+"'), "Create");
+        if (v) { await act("POST", "/api/databases", { name: v.name }, "Database created"); renderDatabases(); }
+        return;
+      }
+      case "db-backup-all": {
+        const t = await act("POST", "/api/backups", {});
+        return taskDialog(t.id, "", renderDatabases);
+      }
       case "update-all": {
         const db = S.services.some(s => s.name === "mysql" && s.installed && s.update);
         if (!await ask(`Update ${pendingUpdates().join(", ")}? They are updated one after another and each stops for a short time. If a new version of a service does not start, the old one comes back.${db ? " The databases are copied to the backups folder first." : ""}`, "Update all")) return;
@@ -1497,6 +1564,7 @@ document.addEventListener("change", async e => {
     if (d.sitePhp !== undefined) { t.blur(); return act("PATCH", `/api/sites/${enc(d.sitePhp)}`, { php: t.value }, `${d.sitePhp} now uses PHP ${t.value || "default"}`); }
     if (d.ext) { await act("POST", `/api/php/${d.minor}/extensions`, { name: d.ext, enabled: t.checked }, `${d.ext} ${t.checked ? "enabled" : "disabled"} for PHP ${d.minor}`); return renderPHP(true); }
     if (d.settingVal) { await act("POST", "/api/settings", { [d.settingVal]: t.value }, "Saved"); return renderSettings(); }
+    if (d.siteWorker) return act("PATCH", `/api/sites/${enc(d.siteWorker)}`, { [d.kind]: t.checked }, `${d.siteWorker}: ${d.kind === "queue" ? "queue" : "scheduler"} ${t.checked ? "on" : "off"}`);
     if (d.siteFast) return act("PATCH", `/api/sites/${enc(d.siteFast)}`, { fast_rewrite: t.checked }, `${d.siteFast}: ${t.checked ? ".htaccess skipped" : ".htaccess used"}`);
     if (d.setting) { await act("POST", "/api/settings", { [d.setting]: t.checked }, "Saved"); return tab === "tools" ? renderTools(false) : renderSettings(); }
     if (d.nodeDefault !== undefined) { await act("POST", "/api/node/default", { version: t.value }, "Default Node.js: " + t.value); return renderTools(false); }

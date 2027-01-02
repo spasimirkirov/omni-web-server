@@ -3,6 +3,31 @@
 What changed for users in each version. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.10.0
+
+### Added
+
+- **Databases tab** with backups: back up one database or all of them, restore a
+  backup, and a daily backup that keeps the last 7 of each database (on by
+  default). Before a restore the current database is backed up, and it comes back
+  when the restore fails. Also `ows db backup`, `db backups` and `db restore`.
+- **Check before Share:** a question lists what strangers could see, such as
+  `APP_DEBUG`, Adminer or a project without a public folder.
+- **No Windows prompt for new projects.** A small helper updates the hosts file and
+  the DNS rule, so the server needs no administrator rights. It accepts only names
+  that never belong to a real site, such as `.test` and `.local`; for another
+  suffix Windows still asks. Not part of the portable zip.
+
+- **Queue and Scheduler** switches for Laravel projects: `queue:listen` and
+  `schedule:work` run with the project's PHP version while the sites run, start
+  again after a crash, and have their own logs.
+
+### Fixed
+
+- Enter in a dialog with a field confirms it; before, it pressed Cancel.
+- New projects get the right address (`APP_URL`) when Apache uses another port
+  than 80.
+
 ## 1.9.4
 
 A security release: please update.
