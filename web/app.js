@@ -259,6 +259,13 @@ function warnIcon() {
   return `<svg width="14" height="14" viewBox="0 0 16 16" style="flex:none;vertical-align:-2px" aria-hidden="true"><path fill="currentColor" d="M8.9 1.5a1 1 0 0 0-1.8 0L.6 13.5A1 1 0 0 0 1.5 15h13a1 1 0 0 0 .9-1.5L8.9 1.5zM7.25 6h1.5v4.5h-1.5V6zm0 5.75h1.5v1.5h-1.5v-1.5z"/></svg>`;
 }
 
+// The queue and the scheduler of a Laravel project.
+function workerSwitch(s, kind, label, title) {
+  const w = (S.workers && S.workers[s.name] || {})[kind];
+  const bad = w && (w.state === "failed" || w.state === "restarting");
+  return `<label class="small muted" title="${esc(title)}"><input type="checkbox" data-site-worker="${esc(s.name)}" data-kind="${kind}" ${s[kind] ? "checked" : ""}> ${label}</label>${w ? ` <a href="#" class="small" data-log="${esc(w.log)}">log</a>` : ""}${bad ? `<div class="err">${label}: ${esc(w.error || w.state)}</div>` : ""}`;
+}
+
 function siteRow(s) {
   const rel = s.docroot.startsWith(s.path) ? (s.docroot.slice(s.path.length).replace(/^[\\/]/, "") || ".") : s.docroot;
   return `<tr data-site="${esc(s.name)}">
@@ -266,6 +273,7 @@ function siteRow(s) {
     <td><strong>${esc(s.name)}</strong> <span class="badge ${esc(s.framework)}">${esc(s.framework)}</span>${s.external ? ` <span class="badge" title="${esc(s.path)}">external</span>` : ""}
       ${s.warning ? `<div class="err">${esc(s.warning)}</div>` : ""}
       ${s.fast_rewrite_ok ? `<label class="small muted" title="Plus: Apache stops looking for .htaccess files on every request. Minus: rules in this project's .htaccess are ignored (the framework's front controller still works)."><input type="checkbox" data-site-fast="${esc(s.name)}" ${s.fast_rewrite ? "checked" : ""}> Skip .htaccess (faster)</label>` : ""}
+      ${s.framework === "laravel" && !s.missing ? `<div>${workerSwitch(s, "queue", "Queue", "Runs php artisan queue:listen while the sites run; jobs use the newest code.")} &nbsp; ${workerSwitch(s, "schedule", "Scheduler", "Runs php artisan schedule:work while the sites run.")}</div>` : ""}
       ${S.shares && S.shares[s.name] ? `<div class="small">Public: <a href="${esc(S.shares[s.name])}" target="_blank" rel="noopener">${esc(S.shares[s.name])}</a></div>` : (S.shares && s.name in S.shares ? `<div class="small muted">Starting tunnel…</div>` : "")}</td>
     <td>${s.enabled && !s.missing ? `<a href="${esc(hostURL(s.host))}" target="_blank" rel="noopener">${S.settings.ssl && S.ssl.ca && !S.ssl.error ? lockIcon() : ""}${esc(s.host)}</a>` : `<span class="muted">${esc(s.host)}</span>`}${s.url_mismatch && s.url_mismatch.length ? ` <span class="url-warn" tabindex="0" role="img" aria-label="${esc(urlWarnTitle(s))}" title="${esc(urlWarnTitle(s))}">${warnIcon()}</span>` : ""}</td>
     <td><select data-site-php="${esc(s.name)}" aria-label="PHP version for ${esc(s.name)}">${phpOptions(s.php_setting)}</select></td>
@@ -1556,6 +1564,7 @@ document.addEventListener("change", async e => {
     if (d.sitePhp !== undefined) { t.blur(); return act("PATCH", `/api/sites/${enc(d.sitePhp)}`, { php: t.value }, `${d.sitePhp} now uses PHP ${t.value || "default"}`); }
     if (d.ext) { await act("POST", `/api/php/${d.minor}/extensions`, { name: d.ext, enabled: t.checked }, `${d.ext} ${t.checked ? "enabled" : "disabled"} for PHP ${d.minor}`); return renderPHP(true); }
     if (d.settingVal) { await act("POST", "/api/settings", { [d.settingVal]: t.value }, "Saved"); return renderSettings(); }
+    if (d.siteWorker) return act("PATCH", `/api/sites/${enc(d.siteWorker)}`, { [d.kind]: t.checked }, `${d.siteWorker}: ${d.kind === "queue" ? "queue" : "scheduler"} ${t.checked ? "on" : "off"}`);
     if (d.siteFast) return act("PATCH", `/api/sites/${enc(d.siteFast)}`, { fast_rewrite: t.checked }, `${d.siteFast}: ${t.checked ? ".htaccess skipped" : ".htaccess used"}`);
     if (d.setting) { await act("POST", "/api/settings", { [d.setting]: t.checked }, "Saved"); return tab === "tools" ? renderTools(false) : renderSettings(); }
     if (d.nodeDefault !== undefined) { await act("POST", "/api/node/default", { version: t.value }, "Default Node.js: " + t.value); return renderTools(false); }

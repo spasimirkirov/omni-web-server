@@ -30,8 +30,9 @@ type App struct {
 	phpWarnings   map[string][]string
 	staticMods    map[string]map[string]bool
 	hostsDeclined string
-	backupMu      sync.Mutex // one backup or restore at a time
-	protectKeys   sync.Once  // etc/ssl, before the first key
+	workers       map[string]*worker // queues and schedulers, guarded by mu
+	backupMu      sync.Mutex         // one backup or restore at a time
+	protectKeys   sync.Once          // etc/ssl, before the first key
 	versions      map[string]string
 
 	dnsErr  string
@@ -408,6 +409,12 @@ func (a *App) Apply(forceHosts bool) error {
 		}
 	}
 
+	if webWanted {
+		a.syncWorkers(a.wantedWorkers(cfg, sites))
+	} else {
+		a.syncWorkers(nil)
+	}
+
 	// Apache
 	if bin := a.apacheBin(cfg); bin != "" && exists(bin) {
 		conf := a.buildApacheConf(cfg, sites, certs)
@@ -640,6 +647,7 @@ func (a *App) StopAll() error {
 		go func(i int, stop func() error) { defer wg.Done(); errs[i] = stop() }(i, stop)
 	}
 	wg.Wait()
+	a.stopWorkers()
 	a.stopAllShares()
 	return errors.Join(errs...)
 }

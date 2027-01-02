@@ -144,6 +144,20 @@ echo 'visits=' . `$db->query('SELECT COUNT(*) FROM shop.visits')->fetch_row()[0]
     WaitFor 'Other devices off: it no longer does' 30 { (Exposed '').Count -eq 0 }
     Visit 'the site works'
 
+    Write-Host '--- queue and scheduler'
+    # A stand-in for Laravel's artisan: says what it was asked for, then works on.
+    [IO.File]::WriteAllText("$Root\www\blog\artisan", '<?php file_put_contents(__DIR__."/ran-".strtok($argv[1], ":").".txt", PHP_VERSION." ".implode(" ", array_slice($argv, 1))." ".getmypid()); while (true) sleep(1);')
+    function Worker([string]$kind) { (Api '/api/state').workers.blog.$kind.state }
+    function Switch-Worker($body) { $c = cmd /c "`"$Ows`" --root `"$Root`" connect --no-start 2>nul" | ConvertFrom-Json; Invoke-RestMethod "$($c.base)/api/sites/blog" -Method Patch -ContentType 'application/json' -Body ($body | ConvertTo-Json -Compress) -Headers @{ 'X-Omni-Token' = $c.token } | Out-Null }
+    Switch-Worker @{ queue = $true; schedule = $true }
+    WaitFor 'queue:listen and schedule:work run' 20 { (Test-Path "$Root\www\blog\ran-queue.txt") -and (Test-Path "$Root\www\blog\ran-schedule.txt") -and (Worker 'queue') -eq 'running' -and (Worker 'schedule') -eq 'running' }
+    $first = [int]((Get-Content "$Root\www\blog\ran-queue.txt" -Raw).Trim() -split ' ')[-1]
+    Stop-Process -Id $first -Force
+    WaitFor 'the queue is back after a crash' 20 { (Worker 'queue') -eq 'running' -and [int]((Get-Content "$Root\www\blog\ran-queue.txt" -Raw).Trim() -split ' ')[-1] -ne $first }
+    $second = [int]((Get-Content "$Root\www\blog\ran-queue.txt" -Raw).Trim() -split ' ')[-1]
+    Switch-Worker @{ queue = $false; schedule = $false }
+    WaitFor 'both are off' 20 { -not (Worker 'queue') -and -not (Worker 'schedule') -and -not (Get-Process -Id $second -ErrorAction SilentlyContinue) }
+
     Write-Host '--- backup and restore'
     function Done([string]$what, $t) {
         WaitFor "$what ends" 60 { $script:task = Api "/api/tasks/$($t.id)"; $task.status -ne 'running' }

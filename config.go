@@ -135,6 +135,9 @@ type SiteConfig struct {
 	// FastRewrite puts the front-controller rewrite in the vhost and turns .htaccess off
 	// (Laravel, Symfony, CodeIgniter only).
 	FastRewrite bool `json:"fast_rewrite,omitempty"`
+	// Queue and Schedule run the project's Laravel queue and scheduler (workers.go).
+	Queue    bool `json:"queue,omitempty"`
+	Schedule bool `json:"schedule,omitempty"`
 }
 
 func defaultConfig() *Config {

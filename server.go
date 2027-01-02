@@ -80,24 +80,25 @@ type PHPView struct {
 }
 
 type StateView struct {
-	Version   string            `json:"version"`
-	Root      string            `json:"root"`
-	Platform  string            `json:"platform"`
-	Admin     bool              `json:"admin"`
-	Settings  SettingsView      `json:"settings"`
-	Services  []ServiceView     `json:"services"`
-	Sites     []Site            `json:"sites"`
-	PHP       []PHPView         `json:"php"`
-	Tasks     []TaskView        `json:"tasks"`
-	Warnings  []string          `json:"warnings"`
-	WebOn     bool              `json:"web_on"`
-	ShimsDir  string            `json:"shims_dir"`
-	HostsFile string            `json:"hosts_file"`
-	DNS       dnsStatus         `json:"dns"`
-	SSL       sslStatus         `json:"ssl"`
-	Tools     DevToolsView      `json:"tools"`
-	Shares    map[string]string `json:"shares"`
-	Update    UpdateView        `json:"update"`
+	Version   string                           `json:"version"`
+	Root      string                           `json:"root"`
+	Platform  string                           `json:"platform"`
+	Admin     bool                             `json:"admin"`
+	Settings  SettingsView                     `json:"settings"`
+	Services  []ServiceView                    `json:"services"`
+	Sites     []Site                           `json:"sites"`
+	PHP       []PHPView                        `json:"php"`
+	Tasks     []TaskView                       `json:"tasks"`
+	Warnings  []string                         `json:"warnings"`
+	WebOn     bool                             `json:"web_on"`
+	ShimsDir  string                           `json:"shims_dir"`
+	HostsFile string                           `json:"hosts_file"`
+	DNS       dnsStatus                        `json:"dns"`
+	SSL       sslStatus                        `json:"ssl"`
+	Tools     DevToolsView                     `json:"tools"`
+	Shares    map[string]string                `json:"shares"`
+	Workers   map[string]map[string]WorkerView `json:"workers"`
+	Update    UpdateView                       `json:"update"`
 }
 
 type SettingsView struct {
@@ -268,6 +269,7 @@ func (a *App) State() StateView {
 	}
 	sort.Strings(st.Tools.Shims)
 	st.Shares = a.shareURLs()
+	st.Workers = a.workerViews()
 	st.Update = a.updateView()
 
 	required := requiredPHP(cfg, sites)
@@ -448,11 +450,13 @@ func (a *App) routes() http.Handler {
 			DocRoot *string `json:"docroot"`
 			// FastRewrite puts the front controller in the vhost and ignores .htaccess.
 			FastRewrite *bool `json:"fast_rewrite"`
+			Queue       *bool `json:"queue"`
+			Schedule    *bool `json:"schedule"`
 		}
 		if err := decode(r, &body); err != nil {
 			return nil, err
 		}
-		return nil, a.updateSite(r.PathValue("name"), body.Enabled, body.PHP, body.DocRoot, body.FastRewrite)
+		return nil, a.updateSite(r.PathValue("name"), body.Enabled, body.PHP, body.DocRoot, body.FastRewrite, body.Queue, body.Schedule)
 	}))
 	mux.HandleFunc("DELETE /api/sites/{name}", handle(func(r *http.Request) (any, error) {
 		name := r.PathValue("name")
@@ -898,7 +902,7 @@ func (a *App) addSite(name, path, php, docroot string) error {
 	})
 }
 
-func (a *App) updateSite(name string, enabled *bool, php, docroot *string, fastRewrite *bool) error {
+func (a *App) updateSite(name string, enabled *bool, php, docroot *string, fastRewrite, queue, schedule *bool) error {
 	return a.update(func(c *Config) error {
 		s, ok := c.Sites[name]
 		if !ok {
@@ -917,6 +921,12 @@ func (a *App) updateSite(name string, enabled *bool, php, docroot *string, fastR
 		}
 		if fastRewrite != nil {
 			s.FastRewrite = *fastRewrite
+		}
+		if queue != nil {
+			s.Queue = *queue
+		}
+		if schedule != nil {
+			s.Schedule = *schedule
 		}
 		if docroot != nil {
 			d := strings.TrimSpace(*docroot)

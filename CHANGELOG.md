@@ -18,6 +18,10 @@ What changed for users in each version. Versions follow
   that never belong to a real site, such as `.test` and `.local`; for another
   suffix Windows still asks. Not part of the portable zip.
 
+- **Queue and Scheduler** switches for Laravel projects: `queue:listen` and
+  `schedule:work` run with the project's PHP version while the sites run, start
+  again after a crash, and have their own logs.
+
 ### Fixed
 
 - Enter in a dialog with a field confirms it; before, it pressed Cancel.
