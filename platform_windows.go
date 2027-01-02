@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -291,6 +292,42 @@ func openTerminal(dir string, env []string) error {
 func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
 // elevatedWriteHosts asks for administrator rights (UAC) to replace the hosts file.
+// runElevatedWait runs a program as administrator and returns its exit code, or
+// -1 when it did not start or did not end in time. Its output cannot be read.
+func runElevatedWait(timeout time.Duration, exe string, args []string) (int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	ps := hiddenCommand("powershell", "-NoProfile", "-NonInteractive", "-Command", elevatedScript(exe, args, " -Verb RunAs"))
+	stop := context.AfterFunc(ctx, func() {
+		if ps.Process != nil {
+			_ = ps.Process.Kill()
+		}
+	})
+	defer stop()
+	out, err := ps.Output()
+	if ctx.Err() == context.DeadlineExceeded {
+		return -1, fmt.Errorf("it did not finish in %d minutes", int(timeout.Minutes()))
+	}
+	code, convErr := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || convErr != nil {
+		return -1, errors.New("Windows needs your permission for this, and it was not given")
+	}
+	if code != 0 {
+		return code, fmt.Errorf("exit status %#x", uint32(code))
+	}
+	return 0, nil
+}
+
+// elevatedScript prints the exit code: nothing is printed when the prompt is declined.
+func elevatedScript(exe string, args []string, verb string) string {
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = syscall.EscapeArg(a)
+	}
+	return fmt.Sprintf("$ErrorActionPreference = 'Stop'; $p = Start-Process -FilePath %s -ArgumentList %s%s -WindowStyle Hidden -Wait -PassThru; $p.ExitCode",
+		psQuote(exe), psQuote(strings.Join(quoted, " ")), verb)
+}
+
 func elevatedWriteHosts(path, content string) error {
 	exe, err := os.Executable()
 	if err != nil {

@@ -40,6 +40,17 @@ func wingetResult(code int) (ok bool, msg string) {
 	return false, ""
 }
 
+// wingetNeedsAdmin: most installers ask Windows for permission themselves, but
+// MSIX packages for the whole PC, such as WSL, only fail without it.
+func wingetNeedsAdmin(code int) bool {
+	switch uint32(code) {
+	case 0x80073D28, // the package needs administrator privileges
+		0x8A150019: // APPINSTALLER_CLI_ERROR_COMMAND_REQUIRES_ADMIN
+		return true
+	}
+	return false
+}
+
 // wingetPkg is what `winget list` says about one package.
 type wingetPkg struct {
 	Version   string `json:"version"`

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 func exeName(n string) string { return n }
@@ -175,6 +176,10 @@ func signalMySQLStop(pid int) bool { return false }
 
 // signalPostgresStop asks for a "fast" shutdown: open connections end, data is written.
 func signalPostgresStop(pid int) error { return syscall.Kill(pid, syscall.SIGINT) }
+
+func runElevatedWait(timeout time.Duration, exe string, args []string) (int, error) {
+	return -1, errors.New("only for Windows")
+}
 
 func withoutAdmin(cmd *exec.Cmd) error { return nil }
 

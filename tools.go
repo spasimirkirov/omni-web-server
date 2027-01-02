@@ -280,6 +280,11 @@ func (a *App) wingetTask(t *Task, id, verb string) error {
 	t.Set(doing+tool.Name+" with winget (this can take a few minutes)", -1)
 	args := wingetArgs(verb, tool.Winget)
 	out, code, err := runWinget(wingetInstallTimeout, args...)
+	if wingetNeedsAdmin(code) && !isAdmin() {
+		t.Set(tool.Name+" needs your permission in the Windows prompt", -1)
+		out = ""
+		code, err = runElevatedWait(wingetInstallTimeout, findWinget(), args)
+	}
 	if ok, msg := wingetResult(code); err == nil || ok {
 		if msg == "" {
 			msg = map[string]string{"install": "Installed ", "upgrade": "Updated "}[verb] + tool.Name
