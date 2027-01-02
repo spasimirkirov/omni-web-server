@@ -3,6 +3,13 @@
 What changed for users in each version. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.11.1
+
+### Fixed
+
+- Updating WSL failed with "administrator privileges are required". Windows now
+  asks for permission and the update goes on.
+
 ## 1.11.0
 
 ### Added

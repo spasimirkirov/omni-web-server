@@ -92,6 +92,17 @@ func TestWingetResult(t *testing.T) {
 	}
 }
 
+func TestWingetNeedsAdmin(t *testing.T) {
+	for code, want := range map[int]bool{
+		0x80073D28: true, int(int32(-2147009240)): true, // the same as a signed exit code
+		0x8A150019: true, 0: false, 1: false, -1: false, 0x8A15002B: false,
+	} {
+		if wingetNeedsAdmin(code) != want {
+			t.Errorf("%#x: want %v", uint32(code), want)
+		}
+	}
+}
+
 func TestWingetArgsAndMessage(t *testing.T) {
 	a := strings.Join(wingetArgs("upgrade", "Git.Git"), " ")
 	want := "upgrade --id Git.Git -e --source winget --silent --accept-source-agreements --accept-package-agreements --disable-interactivity"
