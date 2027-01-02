@@ -439,6 +439,12 @@ SectionEnd
 Function Protect
   nsExec::ExecToLog '"$INSTDIR\${APPEXE}" --root "$INSTDIR" protect'
   Pop $0
+  ; The helper that changes the hosts file and the DNS rule (helper.go).
+  SetOutPath "$PROGRAMFILES64\Omni Web Server Helper"
+  File /oname=ows-helper.exe "${SRCDIR}\${APPEXE}"
+  SetOutPath "$INSTDIR"
+  nsExec::ExecToLog '"$PROGRAMFILES64\Omni Web Server Helper\ows-helper.exe" --root "$INSTDIR" helper-install'
+  Pop $0
 FunctionEnd
 
 ; Through Explorer: the window runs as the normal user, not elevated like Setup.
@@ -565,6 +571,10 @@ Section "Uninstall"
   SetShellVarContext current
   ; Stops the server and removes hosts entries, the DNS rule, the PATH entry and registry values.
   nsExec::ExecToLog '"$INSTDIR\${APPEXE}" --root "$INSTDIR" cleanup'
+  Pop $0
+  nsExec::ExecToLog '"$PROGRAMFILES64\Omni Web Server Helper\ows-helper.exe" helper-remove'
+  Delete "$PROGRAMFILES64\Omni Web Server Helper\ows-helper.exe"
+  RMDir "$PROGRAMFILES64\Omni Web Server Helper"
   Pop $0
   nsExec::Exec 'taskkill /F /IM "${APPGUI}"'
   Pop $0

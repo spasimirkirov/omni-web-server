@@ -660,7 +660,7 @@ function renderSettings() {
     <div class="panel pad"><div class="form-grid">
       ${S.platform === "windows" ? `<label>Start with Windows</label><div id="autorun-box"><span class="muted small">Checking…</span></div>` : ""}
       ${sw("autostart", "Start services", "Start Apache, PHP and MySQL when Omni Web Server starts.")}
-      ${S.platform === "windows" ? sw("run_as_admin", "Run as administrator", "Not recommended. On: one Windows prompt at the start, none later for the hosts file and DNS, but PHP and every site and Composer package then run with full rights on this PC. Off: Windows asks when the hosts file changes; with Wildcard DNS it asks only once. Takes effect the next time the server starts.") : ""}
+      ${S.platform === "windows" ? sw("run_as_admin", "Run as administrator", "Not recommended. On: one Windows prompt at the start, none later for the hosts file and DNS, but PHP and every site and Composer package then run with full rights on this PC. Off: a small helper changes only the hosts file and the DNS rule; without it (portable zip) Windows asks. Takes effect the next time the server starts.") : ""}
       ${sw("open_browser", "Open window", "Show Omni Web Server when <code>ows.exe</code> is started by hand.")}
       <label>Omni Web Server</label><div class="row"><span class="mono small muted">${esc(S.root)} · v${esc(S.version)}</span><button class="btn danger" data-act="quit">Quit Omni Web Server</button></div>
     </div></div>`;

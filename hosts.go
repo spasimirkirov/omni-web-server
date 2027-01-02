@@ -98,7 +98,7 @@ func (a *App) hostsFile(cfg *Config) string {
 // elevated write was declined, the same content is not retried unless forced,
 // so the user is not asked for UAC consent on every rescan.
 func (a *App) syncHosts(cfg *Config, sites []Site, force, viaDNS bool) error {
-	var hosts []string
+	hosts := []string{}
 	if cfg.ManageHosts && !viaDNS {
 		for _, s := range sites {
 			if s.Enabled && !s.Missing {
@@ -120,6 +120,13 @@ func (a *App) syncHosts(cfg *Config, sites []Site, force, viaDNS bool) error {
 	if err := os.WriteFile(path, []byte(next), 0o644); err != nil {
 		if !errors.Is(err, fs.ErrPermission) {
 			return err
+		}
+		if path == defaultHostsFile() && askHelper(a.root, helperRequest{Hosts: &hosts}, func() bool {
+			now, err := os.ReadFile(path)
+			return err == nil && string(now) == next
+		}) {
+			a.hostsDeclined = ""
+			return nil
 		}
 		if !force && a.hostsDeclined == next {
 			return errors.New("hosts file not updated: administrator rights are needed (use \"Sync hosts\" or run Omni Web Server as administrator)")

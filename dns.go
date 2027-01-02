@@ -276,7 +276,7 @@ func (a *App) syncDNS(cfg *Config, force bool) []string {
 	if !devCopy && resolverKind() != "manual" && *a.resolverState != desired {
 		if !force && a.resolverDeclined == desired {
 			warnings = append(warnings, "Wildcard DNS: the resolver rule needs administrator rights (use \"Apply DNS rule\" in Settings or run Omni Web Server as administrator)")
-		} else if err := applyResolverRule(desired, cfg.DNSPort); err != nil {
+		} else if err := a.changeResolver(desired, cfg.DNSPort); err != nil {
 			a.resolverDeclined = desired
 			if err != errResolverUnsupported {
 				warnings = append(warnings, "Wildcard DNS: "+err.Error())
@@ -288,6 +288,15 @@ func (a *App) syncDNS(cfg *Config, force bool) []string {
 	}
 	a.publishDNSStatus(cfg)
 	return warnings
+}
+
+// changeResolver goes through the helper when this server has no administrator rights.
+func (a *App) changeResolver(namespace string, port int) error {
+	if !isAdmin() && (namespace == "" || port == 53) &&
+		askHelper(a.root, helperRequest{Resolver: &namespace}, func() bool { return currentResolverRule() == namespace }) {
+		return nil
+	}
+	return applyResolverRule(namespace, port)
 }
 
 // resolverActive reports whether the OS sends *.tld queries to our server, in

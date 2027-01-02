@@ -92,6 +92,12 @@ func runCLI(root string, args []string) int {
 		err = cmdHostsApply(rest)
 	case "protect": // internal: the installer limits who may change the folder
 		err = cmdProtect(root)
+	case "helper": // internal: run as Windows by the scheduled task (helper.go)
+		err = cmdHelper(rest)
+	case "helper-install": // internal: used by the installer
+		err = cmdHelperInstall(root)
+	case "helper-remove": // internal: used by the uninstaller
+		err = cmdHelperRemove()
 	case "run-setup": // internal: starts the installer of an update
 		err = cmdRunSetup(root, rest)
 	case "connect": // internal: used by the desktop window
