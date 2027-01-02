@@ -25,6 +25,8 @@ What changed for users in each version. Versions follow
 ### Fixed
 
 - Enter in a dialog with a field confirms it; before, it pressed Cancel.
+- New projects get the right address (`APP_URL`) when Apache uses another port
+  than 80.
 
 ## 1.9.4
 

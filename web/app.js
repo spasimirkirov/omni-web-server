@@ -263,7 +263,7 @@ function warnIcon() {
 function workerSwitch(s, kind, label, title) {
   const w = (S.workers && S.workers[s.name] || {})[kind];
   const bad = w && (w.state === "failed" || w.state === "restarting");
-  return `<label class="small muted" title="${esc(title)}"><input type="checkbox" data-site-worker="${esc(s.name)}" data-kind="${kind}" ${s[kind] ? "checked" : ""}> ${label}</label>${w ? ` <a href="#" class="small" data-log="${esc(w.log)}">log</a>` : ""}${bad ? `<div class="err">${label}: ${esc(w.error || w.state)}</div>` : ""}`;
+  return `<label class="small muted" title="${esc(title)}"><input type="checkbox" data-site-worker="${esc(s.name)}" data-kind="${kind}" ${s[kind] ? "checked" : ""}> ${label}</label>${w ? ` <button class="link small" data-log="${esc(w.log)}">log</button>` : ""}${bad ? `<div class="err">${label}: ${esc(w.error || w.state)}</div>` : ""}`;
 }
 
 function siteRow(s) {

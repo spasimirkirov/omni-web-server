@@ -650,15 +650,12 @@ func (a *App) createProject(t *Task, tpl projectTemplate, p newProject, stage, d
 		}
 		t.StepStatus(i, "done")
 	}
-	scheme := "http"
-	if cfg.SSL {
-		scheme = "https"
-	}
-	t.SetURL(scheme + "://" + host + "/")
+	base := siteBaseURL(cfg, host)
+	t.SetURL(base + "/")
 	if tpl.kind == "wordpress" {
-		t.AddLog("Log in at " + scheme + "://" + host + "/wp-admin/ as " + p.AdminUser + ".")
+		t.AddLog("Log in at " + base + "/wp-admin/ as " + p.AdminUser + ".")
 	}
-	t.Set("Ready: "+scheme+"://"+host, 1)
+	t.Set("Ready: "+base, 1)
 	return nil
 }
 
@@ -896,13 +893,9 @@ var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
 
 func (a *App) configureLaravel(p newProject, dir string) error {
 	cfg := a.config()
-	scheme := "http"
-	if cfg.SSL {
-		scheme = "https"
-	}
 	vals := map[string]string{
 		"APP_NAME": envQuote(p.Title),
-		"APP_URL":  scheme + "://" + hostLabel(p.Name) + "." + cfg.TLD,
+		"APP_URL":  siteBaseURL(cfg, hostLabel(p.Name)+"."+cfg.TLD),
 	}
 	if p.Database != "" {
 		vals["DB_CONNECTION"] = "mysql" // also right for MariaDB, on every Laravel version
